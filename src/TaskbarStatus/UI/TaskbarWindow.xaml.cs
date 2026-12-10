@@ -1,1 +1,237 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
 
+namespace TaskbarStatus.UI;
+
+/// <summary>Appearance family. Both run on Windows 11 24H2+; light/dark follows the system.</summary>
+public enum ThemeStyle { Win11, Win10 }
+
+/// <summary>How the mini graph in each hardware row is drawn.</summary>
+public enum GraphStyle { AreaLine, Line, Bars }
+
+/// <summary>Which module the right frame shows.</summary>
+public enum RightModule { Memory, Media, Lava, Image }
+
+/// <summary>Responsive state decided by the host from the available taskbar width.</summary>
+public enum LayoutState { Full, Compact, Hidden }
+
+/// <summary>
+/// Taskbar content. This file is glue only: it writes readings into the named elements,
+/// draws the mini graphs, and switches theme / module / layout state.
+/// </summary>
+public sealed partial class TaskbarWindow : Window
+{
+    private const int HistoryLength = 30;
+    private const int BarCount = 15;
+
+    private readonly Queue<double> _cpuHistory = new();
+    private readonly Queue<double> _gpuHistory = new();
+    private ThemeStyle _theme = ThemeStyle.Win11;
+    private GraphStyle _graph = GraphStyle.AreaLine;
+    private LavaPalette _palette = LavaPalette.IceToFire;
+    private LavaLampRenderer? _lava;
+    private LavaFrameInput _lavaInput;
+
+    /// <summary>The named container that Platform/TaskbarHost passes to TaskbarContentHost.</summary>
+    public Grid Root => RootGrid;
+
+    public event EventHandler? MediaPrevClicked;
+    public event EventHandler? MediaPlayPauseClicked;
+    public event EventHandler? MediaNextClicked;
+
+    public TaskbarWindow()
+    {
+        InitializeComponent();
+        PrevButton.Click += (_, _) => MediaPrevClicked?.Invoke(this, EventArgs.Empty);
+        PlayPauseButton.Click += (_, _) => MediaPlayPauseClicked?.Invoke(this, EventArgs.Empty);
+        NextButton.Click += (_, _) => MediaNextClicked?.Invoke(this, EventArgs.Empty);
+
+        CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
+        GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
+        Closed += (_, _) => { _lava?.Dispose(); _lava = null; };
+        RootGrid.ActualThemeChanged += (_, _) => Refresh();
+        Refresh();
+    }
+
+    // ---------------------------------------------------------------- readings
+
+    /// <summary>usage in 0..100, tempC null when the sensor is unavailable.</summary>
+    public void UpdateCpu(double? usage, double? tempC) => UpdateRow(CpuUsage, CpuTemp, _cpuHistory, usage, tempC);
+
+    public void UpdateGpu(double? usage, double? tempC) => UpdateRow(GpuUsage, GpuTemp, _gpuHistory, usage, tempC);
+
+    public void UpdateMemory(double ramUsedGb, double ramTotalGb, double? vramUsedGb, double? vramTotalGb)
+    {
+        RamBar.Value = ramTotalGb > 0 ? ramUsedGb / ramTotalGb * 100 : 0;
+        RamText.Text = $"{ramUsedGb:0.0} / {ramTotalGb:0} GB";
+        if (vramUsedGb is double vu && vramTotalGb is double vt && vt > 0)
+        {
+            VramBar.Value = vu / vt * 100;
+            VramText.Text = $"{vu:0.0} / {vt:0} GB";
+        }
+        else
+        {
+            VramBar.Value = 0;
+            VramText.Text = "n/a";
+        }
+    }
+
+    public void SetMedia(string? title, string? artist, bool playing)
+    {
+        MediaTitle.Text = string.IsNullOrEmpty(title) ? "Nothing playing" : title;
+        MediaArtist.Text = artist ?? "";
+        PlayPauseButton.Content = playing ? "" : ""; // pause / play
+    }
+
+    private void UpdateRow(TextBlock usageText, TextBlock tempText, Queue<double> history, double? usage, double? tempC)
+    {
+        usageText.Text = usage is double u ? $"{u:0}%" : "--%";
+        tempText.Text = tempC is double t ? $"{t:0}°C" : "--°C";
+        history.Enqueue(usage ?? 0);
+        while (history.Count > HistoryLength) history.Dequeue();
+        RedrawGraphs();
+    }
+
+    // ---------------------------------------------------------------- appearance
+
+    public void ApplyTheme(ThemeStyle theme, GraphStyle graph, LavaPalette palette = LavaPalette.IceToFire)
+    {
+        _theme = theme;
+        _graph = graph;
+        _palette = palette;
+        Refresh();
+    }
+
+    /// <summary>Feed the lava lamp (1 Hz is enough; the renderer eases between samples).</summary>
+    public void SetLava(LavaFrameInput input)
+    {
+        _lavaInput = input;
+        _lava?.Apply(input, LavaStyleFor(_theme), _palette);
+    }
+
+    private static LavaStyle LavaStyleFor(ThemeStyle t) => t == ThemeStyle.Win11 ? LavaStyle.Soft : LavaStyle.Hard;
+
+    public void ShowModule(RightModule module)
+    {
+        MemoryView.Visibility = module == RightModule.Memory ? Visibility.Visible : Visibility.Collapsed;
+        MediaView.Visibility = module == RightModule.Media ? Visibility.Visible : Visibility.Collapsed;
+        LavaHost.Visibility = module == RightModule.Lava ? Visibility.Visible : Visibility.Collapsed;
+        CustomImage.Visibility = module == RightModule.Image ? Visibility.Visible : Visibility.Collapsed;
+
+        // The renderer exists only while the lava module is selected; it never animates while hidden.
+        if (module == RightModule.Lava)
+        {
+            _lava ??= new LavaLampRenderer(LavaHost) { Backdrop = ((SolidColorBrush)Res("FrameFillSolid")).Color, CornerRadius = _theme == ThemeStyle.Win11 ? 5 : 0 };
+            _lava.Paused = false;
+            _lava.Apply(_lavaInput, LavaStyleFor(_theme), _palette);
+        }
+        else if (_lava != null)
+        {
+            _lava.Dispose();
+            _lava = null;
+        }
+    }
+
+    /// <summary>Full: everything. Compact: drop temps and size text. Hidden: hardware frame only.</summary>
+    public void SetLayoutState(LayoutState state)
+    {
+        bool full = state == LayoutState.Full;
+        CpuTemp.Visibility = GpuTemp.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+        CpuTempColumn.Width = GpuTempColumn.Width = full ? new GridLength(32) : new GridLength(0);
+        RamText.Visibility = VramText.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+        RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(64) : new GridLength(0);
+        RightFrame.Visibility = state == LayoutState.Hidden ? Visibility.Collapsed : Visibility.Visible;
+        LeftFrame.Margin = state == LayoutState.Hidden ? new Thickness(3) : new Thickness(3, 3, 1.5, 3);
+        RightColumn.Width = state == LayoutState.Hidden ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+    }
+
+    private Brush Res(string key)
+    {
+        var name = RootGrid.ActualTheme == ElementTheme.Light ? "Light" : "Dark";
+        var dict = (ResourceDictionary)RootGrid.Resources.ThemeDictionaries[name];
+        return (Brush)dict[key];
+    }
+
+    private void Refresh()
+    {
+        bool win11 = _theme == ThemeStyle.Win11;
+        // Win11: rounded, thin border, translucent fill. Win10: square, no border, solid fill.
+        foreach (var frame in new[] { LeftFrame, RightFrame })
+        {
+            frame.CornerRadius = new CornerRadius(win11 ? 6 : 0);
+            frame.BorderThickness = new Thickness(win11 ? 1 : 0);
+            frame.BorderBrush = Res("FrameBorder");
+            frame.Background = Res(win11 ? "FrameFill" : "FrameFillSolid");
+        }
+        if (_lava != null)
+        {
+            _lava.Backdrop = ((SolidColorBrush)Res("FrameFillSolid")).Color;
+            _lava.CornerRadius = _theme == ThemeStyle.Win11 ? 5 : 0; // frame radius 6 minus 1px border
+            _lava.Apply(_lavaInput, LavaStyleFor(_theme), _palette);
+        }
+        RamBar.Foreground = Res("BarRam");
+        VramBar.Foreground = Res("BarVram");
+        RamBar.Background = VramBar.Background = Res("Track");
+        RamBar.CornerRadius = VramBar.CornerRadius = new CornerRadius(win11 ? 2 : 0);
+        RedrawGraphs();
+    }
+
+    // ---------------------------------------------------------------- mini graph
+
+    private void RedrawGraphs()
+    {
+        DrawGraph(CpuGraph, _cpuHistory, Res("GraphCpu"));
+        DrawGraph(GpuGraph, _gpuHistory, Res("GraphGpu"));
+    }
+
+    private void DrawGraph(Canvas canvas, Queue<double> history, Brush color)
+    {
+        canvas.Children.Clear();
+        double w = canvas.ActualWidth, h = canvas.ActualHeight;
+        if (w <= 0 || h <= 0 || history.Count < 2) return;
+
+        var values = history.ToArray();
+        double step = w / (HistoryLength - 1);
+        double x0 = w - (values.Length - 1) * step; // newest sample sits on the right edge
+        double Y(double v) => h - Math.Clamp(v, 0, 100) / 100 * (h - 1) - 0.5;
+
+        if (_graph == GraphStyle.Bars)
+        {
+            // 15 rounded bars (latest ~15 samples), newest on the right.
+            var recent = values.Length > BarCount ? values[^BarCount..] : values;
+            double slot = w / BarCount;
+            double bw = slot * 0.7;
+            for (int i = 0; i < recent.Length; i++)
+            {
+                double bh = Math.Max(bw, h - Y(recent[i])); // min height keeps the round cap
+                var bar = new Rectangle { Width = bw, Height = bh, RadiusX = bw / 2, RadiusY = bw / 2, Fill = color };
+                Canvas.SetLeft(bar, w - (recent.Length - i) * slot + (slot - bw) / 2);
+                Canvas.SetTop(bar, h - bh);
+                canvas.Children.Add(bar);
+            }
+            return;
+        }
+
+        var points = new PointCollection();
+        for (int i = 0; i < values.Length; i++) points.Add(new Point(x0 + i * step, Y(values[i])));
+
+        if (_graph == GraphStyle.AreaLine)
+        {
+            var area = new PointCollection();
+            area.Add(new Point(x0, h));
+            foreach (var p in points) area.Add(p);
+            area.Add(new Point(x0 + (values.Length - 1) * step, h));
+            canvas.Children.Add(new Polygon { Points = area, Fill = color, Opacity = _theme == ThemeStyle.Win11 ? 0.25 : 0.4 });
+        }
+        canvas.Children.Add(new Polyline
+        {
+            Points = points,
+            Stroke = color,
+            StrokeThickness = 1.5,
+            StrokeLineJoin = PenLineJoin.Round,
+        });
+    }
+}
