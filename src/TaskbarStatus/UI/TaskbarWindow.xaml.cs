@@ -193,11 +193,11 @@ public sealed partial class TaskbarWindow : Window
     {
         bool full = state == LayoutState.Full;
         CpuTemp.Visibility = GpuTemp.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
-        CpuTempColumn.Width = GpuTempColumn.Width = full ? new GridLength(32) : new GridLength(0);
+        CpuTempColumn.Width = GpuTempColumn.Width = full ? new GridLength(37) : new GridLength(0);
         RamText.Visibility = VramText.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
-        RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(64) : new GridLength(0);
+        RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(75) : new GridLength(0);
         RightFrame.Visibility = state == LayoutState.Hidden ? Visibility.Collapsed : Visibility.Visible;
-        LeftFrame.Margin = state == LayoutState.Hidden ? new Thickness(3) : new Thickness(3, 3, 1.5, 3);
+        LeftFrame.Margin = state == LayoutState.Hidden ? new Thickness(3, 2, 3, 2) : new Thickness(3, 2, 1.5, 2);
         RightColumn.Width = state == LayoutState.Hidden ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
     }
 
