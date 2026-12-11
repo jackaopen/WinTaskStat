@@ -26,7 +26,8 @@ public sealed partial class TaskbarWindow : Microsoft.UI.Xaml.Window
 
     private void ShowReadings(HardwareReadings r)
     {
-        CpuTempText.Text = r.CpuTempC is float t ? $"CPU {t:0}°C" : "CPU —";
+        TopText.Text = $"CPU {r.CpuLoad:0}% {r.CpuTemp:0}°C  RAM {r.RamUsedGb:0.0}/{r.RamTotalGb:0.0}GB";
+        BottomText.Text = $"GPU {r.GpuLoad:0}%  VRAM {r.VramUsedMb / 1024:0.0}/{r.VramTotalMb / 1024:0.0}GB";
     }
 
     private void buttonsayhiandexit(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)

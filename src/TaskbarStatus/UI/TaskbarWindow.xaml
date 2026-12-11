@@ -9,8 +9,8 @@
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel x:Name="BasicStatsView" VerticalAlignment="Center">
-            <TextBlock x:Name="CpuTempText" Text="CPU —" />
-            <TextBlock Text="RAM —    VRAM —" />
+            <TextBlock x:Name="TopText" Text="CPU —" />
+            <TextBlock x:Name="BottomText" Text="GPU —" />
         </StackPanel>
         <Button Grid.Column="1" Content="hi" Click="buttonsayhiandexit" VerticalAlignment="Center" />
     </Grid>

@@ -3,7 +3,12 @@ using LibreHardwareMonitor.Hardware;
 namespace TaskbarStatus.Services;
 
 /// <summary>One snapshot of sensor values. null = sensor not available.</summary>
-public sealed record HardwareReadings(float? CpuTempC);
+public sealed record HardwareReadings{
+
+    public float? CpuTemp, CpuLoad, GpuTemp, GpuLoad, RamUsedGb, RamFreeGb, VramUsedMb,VramTotalMb;
+    public float? RamTotalGb => RamUsedGb + RamFreeGb;
+}
+
 
 /// <summary>
 /// Reads sensors on a background loop and stores the newest snapshot in <see cref="Latest"/>.
@@ -11,52 +16,47 @@ public sealed record HardwareReadings(float? CpuTempC);
 /// </summary>
 public sealed class HardwareMonitorService : IDisposable
 {
-    private readonly Computer _computer = new() { IsCpuEnabled = true };
-    private readonly CancellationTokenSource _cts = new();
-    private volatile HardwareReadings _latest = new(CpuTempC: null);
+    private readonly Computer _computer = new() {
+        IsCpuEnabled = true, 
+        IsGpuEnabled = true,
+        IsMemoryEnabled = true};
 
-    public HardwareReadings Latest => _latest;
+    public HardwareReadings Latest { get; private set; } = new();
 
     public void Start(TimeSpan interval)
     {
-        _ = Task.Run(() => LoopAsync(interval, _cts.Token));
-    }
-
-    private async Task LoopAsync(TimeSpan interval, CancellationToken token)
-    {
-        _computer.Open();
-        using var timer = new PeriodicTimer(interval);
-        do
+        Task.Run(async () =>
         {
-            _latest = new HardwareReadings(CpuTempC: ReadCpuTemp());
-        }
-        while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+            _computer.Open();
+            while (true)
+            {
+                Latest = ReadDriver();
+                await Task.Delay(interval);
+            }
+        });
     }
 
-    private float? ReadCpuTemp()
+    private HardwareReadings ReadDriver()
     {
+        HardwareReadings hardwarereading = new HardwareReadings();
         foreach (var hw in _computer.Hardware)
         {
-            if (hw.HardwareType != HardwareType.Cpu) continue;
-            hw.Update(); // slow part: talks to the hardware driver
-
-            var temps = hw.Sensors
-                .Where(s => s.SensorType == SensorType.Temperature && s.Value is not null)
-                .ToList();
-            if (temps.Count == 0) return null;
-
-            // Intel: "CPU Package"; AMD: "Core (Tctl/Tdie)". Otherwise take the hottest sensor.
-            var preferred = temps.FirstOrDefault(s =>
-                s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
-                s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase));
-            return preferred?.Value ?? temps.Max(s => s.Value);
+            hw.Update();
+            foreach(var sensor in hw.Sensors){    
+                switch (sensor.SensorType, sensor.Name)
+                {
+                    case (SensorType.Load, "CPU Total"):                    hardwarereading.CpuLoad = sensor.Value; break;
+                    case (SensorType.Temperature, "CPU Package"):           hardwarereading.CpuTemp = sensor.Value; break;
+                    case (SensorType.Data, "Memory Used"):                  hardwarereading.RamUsedGb = sensor.Value; break;
+                    case (SensorType.Data, "Memory Available"):             hardwarereading.RamFreeGb = sensor.Value; break;
+                    case (SensorType.Load, "D3D 3D"):                       hardwarereading.GpuLoad = sensor.Value; break;
+                    case (SensorType.SmallData, "D3D Shared Memory Used"):  hardwarereading.VramUsedMb = sensor.Value; break;
+                    case (SensorType.SmallData, "D3D Shared Memory Total"): hardwarereading.VramTotalMb = sensor.Value; break;
+                }
+            }
         }
-        return null;
+        return hardwarereading;
     }
 
-    public void Dispose()
-    {
-        _cts.Cancel();
-        _computer.Close();
-    }
+    public void Dispose() => _computer.Close();
 }
