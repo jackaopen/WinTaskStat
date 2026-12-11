@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Media;
 using TaskbarStatus.Services;
 using Windows.Foundation;
 using Brush = Microsoft.UI.Xaml.Media.Brush;
@@ -54,6 +55,7 @@ public sealed partial class TaskbarWindow : Window
     public TaskbarWindow(HardwareMonitorService hms, MediaSessionService mss)
     {
         InitializeComponent();
+        SystemBackdrop = new TransparentBackdrop(); // no black plate behind the frames
         _hms = hms;
         _mss = mss;
         PrevButton.Click += async (_, _) => { MediaPrevClicked?.Invoke(this, EventArgs.Empty); await SendToPlayer(_mss.PreviousAsync); };
