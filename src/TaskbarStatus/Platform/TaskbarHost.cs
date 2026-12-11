@@ -10,7 +10,7 @@ internal static class TaskbarHost
     {
         var host = new TaskbarContentHost(window, root, new TaskbarContentHostOptions
         {
-            PreferredWidth = 280,
+            PreferredWidth = 460,
             PreferredHeight = 60
         });
 
