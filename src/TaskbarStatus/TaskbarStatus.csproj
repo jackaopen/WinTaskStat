@@ -22,4 +22,9 @@
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.4" />
   </ItemGroup>
+
+  <!-- SettingsService.Load() falls back to this file when the user has no settings.json yet. -->
+  <ItemGroup>
+    <Content Include="Assets\UserConfig.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
