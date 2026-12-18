@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using TaskbarStatus.Services;
 using TaskbarStatus.Models;
@@ -6,9 +7,10 @@ using TaskbarStatus.Models;
 namespace TaskbarStatus.UI;
 
 /// <summary>
-/// WinForms settings window. Edits a clone of the current settings; Save persists + applies, Cancel discards.
-/// Background is a Windows 11 Acrylic backdrop applied through dwmapi.dll (DWMWA_SYSTEMBACKDROP_TYPE).
-/// Must be created and shown on an STA thread.
+/// WinForms settings window: a left navigation list and one page per category.
+/// Edits a clone of the current settings; Save persists + applies, Cancel discards.
+/// Everything inside the window is painted with opaque colors (GDI text on a see-through surface gets halos);
+/// on Windows 11 only the title bar uses the Mica backdrop. Must be created and shown on an STA thread.
 /// </summary>
 public sealed class SettingsForm : Form
 {
@@ -16,58 +18,71 @@ public sealed class SettingsForm : Form
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
-    private const int DWMSBT_TRANSIENTWINDOW = 3;   // Acrylic
+    private const int DWMSBT_MAINWINDOW = 2;        // Mica
     private const int DWMWCP_ROUND = 2;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MARGINS { public int Left, Right, Top, Bottom; }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
+    // ───────── colors ─────────
+    private static readonly Color PageBack = Color.FromArgb(32, 32, 32);
+    private static readonly Color NavBack = Color.FromArgb(27, 27, 27);
+    private static readonly Color CardBack = Color.FromArgb(43, 43, 43);
+    private static readonly Color InputBack = Color.FromArgb(51, 51, 51);
+    private static readonly Color Line = Color.FromArgb(70, 70, 74);
+    private static readonly Color Accent = Color.FromArgb(96, 205, 255);
+    private static readonly Color AccentBack = Color.FromArgb(0, 95, 184);
+    private static readonly Color TextNormal = Color.White;
+    private static readonly Color TextMuted = Color.FromArgb(170, 170, 176);
+    // Text of an inactive row. Light gray on purpose: a really disabled WinForms control is drawn in system
+    // gray (~#6D6D6D), which is unreadable on the dark cards.
+    private static readonly Color TextDisabled = Color.FromArgb(135, 135, 142);
 
     // ───────── state ─────────
     private readonly SettingsService _service;
-    private bool _acrylic;                          // true while the DWM backdrop is actually active
-    private Color _glass;                           // pure black => see-through over the DWM backdrop
-    private static readonly Color InputBack = Color.FromArgb(48, 48, 52);
-    private static readonly Color FallbackBack = Color.FromArgb(32, 32, 32);
-
-    // Text sits on opaque cards, NOT on the see-through black. GDI text edges are anti-aliased gray pixels;
-    // on "transparent" black they stay opaque dark-gray and show up as black halos over the bright Acrylic.
-    private static readonly Color CardBack = Color.FromArgb(38, 38, 43);
-    private static readonly Color Accent = Color.FromArgb(96, 205, 255);
     private string? _imagePath;
+    private bool _loading;
 
-    private TableLayoutPanel _page = null!;    // vertical stack of cards, drawn on the see-through glass
-    private TableLayoutPanel _card = null!;    // the card (opaque panel) currently receiving rows
+    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = PageBack };
+    private readonly FlowLayoutPanel _nav = new()
+    {
+        Dock = DockStyle.Left, Width = 176, BackColor = NavBack, FlowDirection = FlowDirection.TopDown,
+        WrapContents = false, Padding = new Padding(8, 12, 8, 8)
+    };
+    private readonly List<Panel> _pages = new();
+    private readonly List<NavButton> _navButtons = new();
+    private TableLayoutPanel _pageTable = null!;   // the page currently receiving cards
+    private TableLayoutPanel _card = null!;        // the card currently receiving rows
     private readonly List<Control> _lavaControls = new();
+    private readonly List<Control> _mediaControls = new();
     private readonly List<Control> _imageControls = new();
 
-    private ComboBox _cboModule = null!;
-    private CheckBox _chkCpuUsage = null!, _chkGpuUsage = null!, _chkCpuTemp = null!, _chkGpuTemp = null!, _chkGraphs = null!;
-    private ColorButton _btnText = null!, _btnGraphCpu = null!, _btnGraphGpu = null!, _btnWarning = null!;
-    private NumericUpDown _numWarnCpu = null!, _numWarnGpu = null!, _numRefresh = null!;
+    // General
+    private DarkCombo _cboModule = null!, _cboTheme = null!, _cboGraph = null!;
+    private NumericUpDown _numRefresh = null!;
     private CheckBox _chkStartup = null!;
-    private ComboBox _cboMotion = null!, _cboColorSrc = null!;
-    private ColorButton _btnCold = null!, _btnHot = null!;
-    private CheckBox _chkRamSize = null!;
-    private TrackBar _trkIntensity = null!;
-    private Label _lblIntensity = null!, _lblImage = null!;
-    private NumericUpDown _numFps = null!;
-    private ComboBox _cboFit = null!;
+    // Hardware
+    private CheckBox _chkCpuUsage = null!, _chkGpuUsage = null!, _chkCpuTemp = null!, _chkGpuTemp = null!, _chkGraphs = null!;
+    private NumericUpDown _numWarnCpu = null!, _numWarnGpu = null!;
+    private ColorButton _btnText = null!, _btnGraphCpu = null!, _btnGraphGpu = null!, _btnWarning = null!;
+    // Lava lamp
+    private DarkCombo _cboColorSrc = null!, _cboMotion = null!;
+    private NumericUpDown _numColorMin = null!, _numColorMax = null!, _numChangeMean = null!, _numAlpha = null!, _numBeta = null!, _numFps = null!;
+    private Label _lblUnit = null!;
+    private GradientBar _gradient = null!;
+    private TrackBar _trkSpread = null!, _trkBubble = null!, _trkIntensity = null!;
+    private CheckBox _chkRamSize = null!, _chkMusic = null!;
+    // Media & image
+    private CheckBox _chkCover = null!, _chkButtons = null!, _chkLampBack = null!;
+    private TrackBar _trkLampOpacity = null!;
+    private NumericUpDown _numScrollSpeed = null!, _numScrollPause = null!;
+    private Label _lblImage = null!;
+    private DarkCombo _cboFit = null!;
     private Button _saveButton = null!;
 
     public SettingsForm(SettingsService service)
     {
         _service = service;
-
-        // DWMWA_SYSTEMBACKDROP_TYPE needs Windows 11 22H2 (build 22621). The real result is only known once the
-        // window handle exists (ApplyAcrylic); until then assume success and fall back there if it fails.
-        _acrylic = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
-        _glass = _acrylic ? Color.Black : FallbackBack;
 
         // Scale all hard-coded sizes with the monitor DPI (design units are 96 dpi).
         AutoScaleDimensions = new SizeF(96f, 96f);
@@ -75,24 +90,25 @@ public sealed class SettingsForm : Form
 
         Text = "WinTaskStat Settings";
         Font = new Font("Segoe UI", 9f);
-        ForeColor = Color.White;
-        BackColor = _glass;
+        ForeColor = TextNormal;
+        BackColor = PageBack;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(620, 700);
+        ClientSize = new Size(780, 620);
         ShowInTaskbar = true;
 
         BuildUi();
         LoadToUi(_service.Current);
-        Shown += (_, _) => ActiveControl = _saveButton;   // keeps the first dropdown from opening with a white focus box
+        SelectPage(0);
+        Shown += (_, _) => ActiveControl = _saveButton;   // keeps the first control from opening with a focus box
     }
 
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        // At high DPI the scaled window can be taller than the screen; the inner panel scrolls, so just cap it.
+        // At high DPI the scaled window can be taller than the screen; each page scrolls, so just cap it.
         var area = Screen.FromControl(this).WorkingArea;
         if (Height > area.Height)
         {
@@ -101,111 +117,68 @@ public sealed class SettingsForm : Form
         }
     }
 
-    // ───────── Acrylic ─────────
+    // ───────── Title bar (Mica on Windows 11, plain dark elsewhere) ─────────
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        ApplyAcrylic();
-    }
-
-    private void ApplyAcrylic()
-    {
         int dark = 1;
         DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
-
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)) return;   // Windows 10: stay solid
         int corner = DWMWCP_ROUND;
         DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
-
-        bool ok = false;
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
-        {
-            int backdrop = DWMSBT_TRANSIENTWINDOW;
-            int hr1 = DwmSetWindowAttribute(Handle, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
-
-            // Sheet of glass: the backdrop shows through every pixel painted pure black.
-            var m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-            int hr2 = DwmExtendFrameIntoClientArea(Handle, ref m);
-
-            ok = hr1 == 0 && hr2 == 0;   // HRESULT: 0 = S_OK
-        }
-
-        if (!ok && _acrylic) UseSolidFallback();
-    }
-
-    /// <summary>Acrylic could not be applied: replace the "see-through" black with an opaque dark gray.</summary>
-    private void UseSolidFallback()
-    {
-        _acrylic = false;
-        _glass = FallbackBack;
-        Recolor(this, Color.Black, FallbackBack);
-    }
-
-    private static void Recolor(Control control, Color from, Color to)
-    {
-        // User-chosen swatch colors (ColorButton) must never be touched, even if the user picked black.
-        if (control is ColorButton) return;
-        if (control.BackColor == from) control.BackColor = to;
-        foreach (Control child in control.Controls) Recolor(child, from, to);
+        int mica = DWMSBT_MAINWINDOW;
+        DwmSetWindowAttribute(Handle, DWMWA_SYSTEMBACKDROP_TYPE, ref mica, sizeof(int));
     }
 
     // ───────── UI construction ─────────
     private void BuildUi()
     {
-        _page = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            Padding = new Padding(14, 12, 14, 4),
-            BackColor = _glass
-        };
-        _page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = _glass };
-        scroll.Controls.Add(_page);
-
-        // — Right frame module —
+        // — General —
+        NewPage("General");
         Section("Taskbar");
         _cboModule = Combo(("RAM + VRAM", RightModule.RamVram),
                            ("SMTC / Now playing", RightModule.Smtc),
                            ("Live lava lamp", RightModule.LavaLamp),
                            ("Image / GIF", RightModule.ImageGif));
         _cboModule.SelectedIndexChanged += (_, _) => UpdateEnabledState();
-        Row("Module:", _cboModule);
+        Row("Right frame:", _cboModule);
+        _cboTheme = Combo(("Win11 (rounded, translucent)", ThemeStyle.Win11), ("Win10 (square, solid)", ThemeStyle.Win10));
+        Row("Theme:", _cboTheme);
+        _cboGraph = Combo(("Area + line", GraphStyle.AreaLine), ("Line", GraphStyle.Line), ("Bars", GraphStyle.Bars));
+        Row("Graph style:", _cboGraph);
 
-        // — Hardware frame —
-        Section("Hardware");
-        _chkCpuUsage = Check("CPU"); _chkGpuUsage = Check("GPU");
-        Row("Show usage:", Flow(_chkCpuUsage, _chkGpuUsage));
-        _chkCpuTemp = Check("CPU"); _chkGpuTemp = Check("GPU");
-        Row("Show temperature:", Flow(_chkCpuTemp, _chkGpuTemp));
-        _chkGraphs = Check("Mini graphs");
-        Row("Graphs:", _chkGraphs);
-        _numWarnCpu = Num(30, 120, 1, 70); _numWarnGpu = Num(30, 120, 1, 70);
-        Row("Warning at (°C):", Flow(Caption("CPU"), _numWarnCpu, Caption("GPU"), _numWarnGpu));
-
-        // — Colors —
-        Section("Colors");
-        _btnText = new ColorButton(_glass, allowNull: true);
-        Row("Text:", Flow(_btnText, SmallButton("Reset", (_, _) => _btnText.Value = null)));
-        _btnGraphCpu = new ColorButton(_glass, allowNull: true);
-        _btnGraphGpu = new ColorButton(_glass, allowNull: true);
-        Row("Graphs:", Flow(Caption("CPU"), _btnGraphCpu, Caption("GPU"), _btnGraphGpu,
-                            SmallButton("Reset", (_, _) => { _btnGraphCpu.Value = null; _btnGraphGpu.Value = null; })));
-        _btnWarning = new ColorButton(_glass);
-        Row("Warning:", _btnWarning);
-
-        // — General —
-        Section("General");
-        _numRefresh = Num(250, 10_000, 250, 90);
-        Row("Refresh (ms):", _numRefresh);
+        Section("System");
+        _numRefresh = Num(250, 5000, 250, 90);
+        Row("Refresh (ms):", Flow(_numRefresh, Hint("250 – 5000")));
         _chkStartup = Check("Start with Windows");
         Row("Startup:", _chkStartup);
 
+        // — Hardware —
+        NewPage("Hardware");
+        Section("Show");
+        _chkCpuUsage = Check("CPU"); _chkGpuUsage = Check("GPU");
+        Row("Usage:", Flow(_chkCpuUsage, _chkGpuUsage));
+        _chkCpuTemp = Check("CPU"); _chkGpuTemp = Check("GPU");
+        Row("Temperature:", Flow(_chkCpuTemp, _chkGpuTemp));
+        _chkGraphs = Check("Show mini graphs");
+        Row("Graphs:", _chkGraphs);
+        _numWarnCpu = Num(40, 120, 1, 70); _numWarnGpu = Num(40, 120, 1, 70);
+        Row("Warning at (°C):", Flow(Caption("CPU"), _numWarnCpu, Caption("GPU"), _numWarnGpu));
+
+        Section("Colors");
+        _btnText = new ColorButton(allowNull: true);
+        Row("Text:", Flow(_btnText, SmallButton("Reset", (_, _) => _btnText.Value = null)));
+        _btnGraphCpu = new ColorButton(allowNull: true);
+        _btnGraphGpu = new ColorButton(allowNull: true);
+        Row("Graphs:", Flow(Caption("CPU"), _btnGraphCpu, Caption("GPU"), _btnGraphGpu,
+                            SmallButton("Reset", (_, _) => { _btnGraphCpu.Value = null; _btnGraphGpu.Value = null; })));
+        _btnWarning = new ColorButton();
+        Row("Warning:", _btnWarning);
+
         // — Lava lamp —
-        Section("Lava lamp");
-        _cboMotion = Combo(("CPU usage", MotionSource.CpuUsage), ("GPU usage", MotionSource.GpuUsage));
+        NewPage("Lava lamp");
+        PageHint("These apply when the right frame is Live lava lamp or Now playing.");
+        Section("Color");
         _cboColorSrc = Combo(("Max temperature", LavaColorSource.MaxTemp),
                              ("CPU temperature", LavaColorSource.CpuTemp),
                              ("GPU temperature", LavaColorSource.GpuTemp),
@@ -213,42 +186,76 @@ public sealed class SettingsForm : Form
                              ("GPU usage", LavaColorSource.GpuUsage),
                              ("RAM usage", LavaColorSource.RamUsage),
                              ("Volume", LavaColorSource.Volume));
-        _btnCold = new ColorButton(_glass);
-        _btnHot = new ColorButton(_glass);
-        _chkRamSize = Check("RAM usage controls blob size");
-        _trkIntensity = new TrackBar
+        _cboColorSrc.SelectedIndexChanged += (_, _) => OnColorSourceChanged();
+        _lavaControls.Add(Row("Color follows:", _cboColorSrc));
+        _numColorMin = NumD(-20, 150, 1, 0, 70); _numColorMax = NumD(-20, 150, 1, 0, 70);
+        _lblUnit = Hint("°C");
+        _lavaControls.Add(Row("Range:", Flow(Caption("Min"), _numColorMin, Caption("Max"), _numColorMax, _lblUnit)));
+        _gradient = new GradientBar();
+        var removeStop = SmallButton("Remove stop", (_, _) => _gradient.RemoveSelected());
+        var pickStop = SmallButton("Stop color…", (_, _) => _gradient.ChooseSelectedColor());
+        var gradientBox = new FlowLayoutPanel
         {
-            Minimum = 0, Maximum = 200, TickStyle = TickStyle.None, AutoSize = false,
-            Width = 190, Height = 26, BackColor = CardBack, Margin = new Padding(0, 2, 0, 2)
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, BackColor = CardBack, Margin = Padding.Empty
         };
-        _lblIntensity = Caption("1.00");
-        _trkIntensity.ValueChanged += (_, _) => _lblIntensity.Text = (_trkIntensity.Value / 100.0).ToString("0.00");
-        _numFps = Num(5, 60, 5, 70);
+        gradientBox.Controls.Add(_gradient);
+        gradientBox.Controls.Add(Flow(pickStop, removeStop));
+        var gradientHint = Hint("Drag to move · click to add · right-click to remove");
+        gradientHint.Margin = new Padding(0, 0, 0, 2);
+        gradientBox.Controls.Add(gradientHint);
+        _lavaControls.Add(Row("Color bar:", gradientBox));
+        (_trkSpread, var lblSpread) = Slider(0, 100, 200, v => $"{v}%");
+        _lavaControls.Add(Row("Blob difference:", Flow(_trkSpread, lblSpread)));
+        _numChangeMean = NumD(0.2m, 5m, 0.1m, 1, 70);
+        _lavaControls.Add(Row("Change time (s):", Flow(_numChangeMean, Hint("mean per blob, 0.2 – 5"))));
+        _numAlpha = NumD(0.05m, 5m, 0.05m, 2, 70); _numBeta = NumD(0.5m, 5m, 0.1m, 1, 70);
+        _lavaControls.Add(Row("Spread / shape:", Flow(Caption("α"), _numAlpha, Caption("β"), _numBeta)));
 
-        _lavaControls.Add(Row("Motion source:", _cboMotion));
-        _lavaControls.Add(Row("Color source:", _cboColorSrc));
-        _lavaControls.Add(Row("Palette:", Flow(Caption("Cold"), _btnCold, Caption("Hot"), _btnHot)));
-        _lavaControls.Add(Row("RAM mapping:", _chkRamSize));
-        _lavaControls.Add(Row("Intensity:", Flow(_trkIntensity, _lblIntensity)));
+        Section("Motion & size");
+        _cboMotion = Combo(("CPU usage", MotionSource.CpuUsage), ("GPU usage", MotionSource.GpuUsage));
+        _lavaControls.Add(Row("Motion follows:", _cboMotion));
+        (_trkBubble, var lblBubble) = Slider(50, 200, 200, v => $"{v}%");
+        _lavaControls.Add(Row("Bubble size:", Flow(_trkBubble, lblBubble)));
+        (_trkIntensity, var lblIntensity) = Slider(20, 200, 200, v => (v / 100.0).ToString("0.00"));
+        _lavaControls.Add(Row("Intensity:", Flow(_trkIntensity, lblIntensity)));
+        _numFps = Num(15, 60, 5, 70);
         _lavaControls.Add(Row("FPS:", _numFps));
+        _chkRamSize = Check("RAM usage controls blob size");
+        _lavaControls.Add(Row("RAM mapping:", _chkRamSize));
+        _chkMusic = Check("Follow the system volume and beat");
+        _lavaControls.Add(Row("Music:", _chkMusic));
 
-        // — Image / GIF —
+        // — Media & image —
+        NewPage("Media & Image");
+        Section("Now playing");
+        _chkCover = Check("Show album art");
+        _mediaControls.Add(Row("Album art:", _chkCover));
+        _chkButtons = Check("Show previous / play / next");
+        _mediaControls.Add(Row("Buttons:", _chkButtons));
+        _chkLampBack = Check("Show the lava lamp behind the title");
+        _mediaControls.Add(Row("Lamp background:", _chkLampBack));
+        (_trkLampOpacity, var lblOpacity) = Slider(10, 100, 200, v => $"{v}%");
+        _mediaControls.Add(Row("Lamp opacity:", Flow(_trkLampOpacity, lblOpacity)));
+        _numScrollSpeed = Num(10, 100, 5, 70); _numScrollPause = NumD(0, 5, 0.5m, 1, 70);
+        _mediaControls.Add(Row("Title scroll:", Flow(Caption("Speed"), _numScrollSpeed, Hint("px/s"), Caption("Pause"), _numScrollPause, Hint("s"))));
+
         Section("Image / GIF");
         _lblImage = new Label
         {
-            AutoSize = false, AutoEllipsis = true, Width = 200, Height = 24, TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.Silver, BackColor = CardBack, Margin = new Padding(8, 3, 0, 3), Tag = "muted"
+            AutoSize = false, AutoEllipsis = true, Width = 220, Height = 24, TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = TextMuted, BackColor = CardBack, Margin = new Padding(8, 3, 0, 3), Tag = "muted"
         };
-        var choose = SmallButton("Choose file…", (_, _) => ChooseImage());
-        var clear = SmallButton("Clear", (_, _) => SetImagePath(null));
-        _imageControls.Add(Row("File:", Flow(choose, clear, _lblImage)));
+        _imageControls.Add(Row("File:", Flow(SmallButton("Choose file…", (_, _) => ChooseImage()),
+                                             SmallButton("Clear", (_, _) => SetImagePath(null)), _lblImage)));
         _cboFit = Combo(("Fit", ImageFitMode.Fit), ("Fill", ImageFitMode.Fill));
-        _imageControls.Add(Row("Fit mode:", _cboFit));
+        _imageControls.Add(Row("Fit:", _cboFit));
 
         // — Save / Cancel bar —
         var save = new Button { Text = "Save", DialogResult = DialogResult.None, Width = 96, Height = 30 };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 96, Height = 30 };
         StyleButton(save); StyleButton(cancel);
+        save.BackColor = AccentBack; save.FlatAppearance.BorderColor = AccentBack;
         _saveButton = save;
         save.Click += OnSave;
         AcceptButton = save;
@@ -256,64 +263,96 @@ public sealed class SettingsForm : Form
 
         var bar = new FlowLayoutPanel
         {
-            Dock = DockStyle.Bottom, Height = 54, FlowDirection = FlowDirection.RightToLeft,
-            Padding = new Padding(18, 10, 18, 0), BackColor = _glass
+            Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Padding(18, 12, 18, 0), BackColor = NavBack
         };
         bar.Controls.Add(cancel);
         bar.Controls.Add(save);
 
-        Controls.Add(scroll);   // Fill first, then edge-docked controls
+        Controls.Add(_content);   // Fill first, then edge-docked controls
+        Controls.Add(_nav);
         Controls.Add(bar);
     }
 
+    // ───────── Pages ─────────
+    private void NewPage(string name)
+    {
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = PageBack, Visible = false };
+        _pageTable = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
+            Padding = new Padding(22, 14, 22, 8), BackColor = PageBack
+        };
+        _pageTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _pageTable.Controls.Add(new Label
+        {
+            Text = name, AutoSize = true, UseMnemonic = false, ForeColor = TextNormal, BackColor = PageBack,
+            Font = new Font("Segoe UI Semibold", 16f), Margin = new Padding(0, 0, 0, 10)
+        });
+        scroll.Controls.Add(_pageTable);
+        _content.Controls.Add(scroll);
+
+        int index = _pages.Count;
+        _pages.Add(scroll);
+        var button = new NavButton(name) { Width = 158, Height = 38, Margin = new Padding(0, 0, 0, 2) };
+        button.Click += (_, _) => SelectPage(index);
+        _navButtons.Add(button);
+        _nav.Controls.Add(button);
+    }
+
+    public void SelectPage(int index)
+    {
+        for (int i = 0; i < _pages.Count; i++)
+        {
+            _pages[i].Visible = i == index;
+            _navButtons[i].Selected = i == index;
+        }
+    }
+
+    private void PageHint(string text)
+    {
+        _pageTable.Controls.Add(new Label
+        {
+            Text = text, AutoSize = true, UseMnemonic = false, ForeColor = TextMuted, BackColor = PageBack, Margin = new Padding(0, 0, 0, 10)
+        });
+    }
+
     // ───────── Layout helpers ─────────
-    /// <summary>Starts a new card (opaque rounded-looking panel) with a bold title; following Row() calls fill it.</summary>
+    /// <summary>Starts a new card (opaque panel) with a small accent title; following Row() calls fill it.</summary>
     private void Section(string title)
     {
         _card = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            Padding = new Padding(16, 10, 16, 12),
-            Margin = new Padding(0, 0, 0, 12),
-            BackColor = CardBack
+            Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+            Padding = new Padding(16, 10, 16, 12), Margin = new Padding(0, 0, 0, 12), BackColor = CardBack
         };
         _card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         _card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _page.Controls.Add(_card);
+        _pageTable.Controls.Add(_card);
 
         var l = new Label
         {
-            Text = title, AutoSize = true, ForeColor = Accent, BackColor = CardBack,
-            Font = new Font("Segoe UI Semibold", 10.5f), Margin = new Padding(0, 2, 0, 8)
+            Text = title.ToUpperInvariant(), AutoSize = true, UseMnemonic = false, ForeColor = Accent, BackColor = CardBack,
+            Font = new Font("Segoe UI Semibold", 8.5f), Margin = new Padding(0, 2, 0, 8)
         };
         _card.Controls.Add(l);
         _card.SetColumnSpan(l, 2);
     }
 
-    /// <summary>Adds "label | control" and returns the label+control pair as one group-able container.</summary>
+    /// <summary>Adds "label | control" and returns a handle that enables/disables both.</summary>
     private Control Row(string label, Control control)
     {
         var l = new Label
         {
-            Text = label, AutoSize = true, ForeColor = Color.White, BackColor = CardBack,
+            Text = label, AutoSize = true, UseMnemonic = false, ForeColor = TextNormal, BackColor = CardBack,
             Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 8, 6)
         };
         control.Margin = new Padding(0, 3, 0, 3);
         control.Anchor = AnchorStyles.Left;
         _card.Controls.Add(l);
         _card.Controls.Add(control);
-        // Group both so Enabled toggling covers the label as well (disabled label = greyed out).
         return new RowHandle(l, control);
     }
-
-    private static readonly Color TextNormal = Color.White;
-    private static readonly Color TextMuted = Color.Silver;
-    // Text of an inactive row. Light gray on purpose: a really disabled WinForms control is drawn in system
-    // gray (~#6D6D6D), which is unreadable on the dark cards. Set this to Color.White to make it identical.
-    private static readonly Color TextDisabled = Color.FromArgb(165, 165, 172);
 
     /// <summary>Shows a control as active/inactive without WinForms' unreadable disabled text color.</summary>
     private static void SetLook(Control c, bool on)
@@ -327,6 +366,9 @@ public sealed class SettingsForm : Form
                 cb.AutoCheck = on;                       // Enabled stays true; AutoCheck=false blocks toggling
                 cb.ForeColor = on ? TextNormal : TextDisabled;
                 break;
+            case DarkCombo combo:
+                combo.Locked = !on;
+                break;
             case ColorButton cbtn:
                 cbtn.Locked = !on;                       // keep the swatch color; just ignore clicks
                 break;
@@ -338,7 +380,7 @@ public sealed class SettingsForm : Form
                 foreach (Control child in f.Controls) SetLook(child, on);
                 break;
             default:
-                c.Enabled = on;                          // ComboBox, NumericUpDown, TrackBar
+                c.Enabled = on;                          // ComboBox, NumericUpDown, TrackBar, GradientBar
                 break;
         }
     }
@@ -364,7 +406,7 @@ public sealed class SettingsForm : Form
             FlowDirection = FlowDirection.LeftToRight, BackColor = CardBack, Margin = Padding.Empty
         };
         f.Controls.AddRange(children);
-        // A leading caption sits flush with the row's left edge, like the other controls.
+        // A leading caption or hint sits flush with the row's left edge, like the other controls.
         if (children.Length > 0 && children[0] is Label first)
             first.Margin = new Padding(0, first.Margin.Top, first.Margin.Right, first.Margin.Bottom);
         return f;
@@ -372,26 +414,54 @@ public sealed class SettingsForm : Form
 
     private Label Caption(string text) => new()
     {
-        Text = text, AutoSize = true, ForeColor = Color.White, BackColor = CardBack,
-        Margin = new Padding(12, 7, 6, 0)
+        Text = text, AutoSize = true, UseMnemonic = false, ForeColor = TextNormal, BackColor = CardBack, Margin = new Padding(12, 7, 6, 0)
+    };
+
+    private Label Hint(string text) => new()
+    {
+        Text = text, AutoSize = true, UseMnemonic = false, ForeColor = TextMuted, BackColor = CardBack, Margin = new Padding(8, 7, 6, 0), Tag = "muted"
     };
 
     private CheckBox Check(string text) => new()
     {
-        Text = text, AutoSize = true, ForeColor = Color.White, BackColor = CardBack,
-        Margin = new Padding(0, 3, 18, 3)
+        Text = text, AutoSize = true, UseMnemonic = false, ForeColor = TextNormal, BackColor = CardBack, Margin = new Padding(0, 3, 18, 3)
     };
 
-    private NumericUpDown Num(int min, int max, int step, int width) => new()
+    private NumericUpDown Num(int min, int max, int step, int width) => NumD(min, max, step, 0, width);
+
+    private NumericUpDown NumD(decimal min, decimal max, decimal step, int decimals, int width)
     {
-        Minimum = min, Maximum = max, Increment = step, Width = width,
-        BackColor = InputBack, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle,
-        Margin = new Padding(0, 3, 12, 3)
-    };
+        var n = new NumericUpDown
+        {
+            Minimum = min, Maximum = max, Increment = step, DecimalPlaces = decimals, Width = width,
+            BackColor = InputBack, ForeColor = TextNormal, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 3, 12, 3)
+        };
+        n.Controls[1].BackColor = InputBack;   // the inner text box ignores the outer colors on some systems
+        n.Controls[1].ForeColor = TextNormal;
+        return n;
+    }
+
+    /// <summary>A slider plus a value label that follows it.</summary>
+    private (TrackBar, Label) Slider(int min, int max, int width, Func<int, string> format)
+    {
+        var track = new TrackBar
+        {
+            Minimum = min, Maximum = max, TickStyle = TickStyle.None, AutoSize = false, Width = width, Height = 26,
+            BackColor = CardBack, Margin = new Padding(0, 2, 0, 2)
+        };
+        var label = new Label
+        {
+            AutoSize = false, Width = 52, Height = 24, TextAlign = ContentAlignment.MiddleRight, ForeColor = TextMuted,
+            BackColor = CardBack, Margin = new Padding(6, 4, 0, 0), Tag = "muted"
+        };
+        track.ValueChanged += (_, _) => label.Text = format(track.Value);
+        label.Text = format(track.Value);
+        return (track, label);
+    }
 
     private Button SmallButton(string text, EventHandler onClick)
     {
-        var b = new LockableButton { Text = text, AutoSize = true, Height = 26, Margin = new Padding(6, 1, 6, 1) };
+        var b = new LockableButton { Text = text, AutoSize = true, Height = 26, Margin = new Padding(0, 1, 8, 1) };
         StyleButton(b);
         b.Click += onClick;
         return b;
@@ -401,7 +471,7 @@ public sealed class SettingsForm : Form
     {
         b.FlatStyle = FlatStyle.Flat;
         b.BackColor = InputBack;
-        b.ForeColor = Color.White;
+        b.ForeColor = TextNormal;
         b.UseVisualStyleBackColor = false;
         b.FlatAppearance.BorderColor = Color.FromArgb(110, 110, 115);
     }
@@ -411,12 +481,12 @@ public sealed class SettingsForm : Form
         public override string ToString() => Text;
     }
 
-    private ComboBox Combo<T>(params (string text, T value)[] items)
+    private DarkCombo Combo<T>(params (string text, T value)[] items)
     {
-        var c = new ComboBox
+        var c = new DarkCombo
         {
-            DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 210,
-            BackColor = InputBack, ForeColor = Color.White
+            DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 230,
+            BackColor = InputBack, ForeColor = TextNormal
         };
         foreach (var (text, value) in items) c.Items.Add(new Choice<T>(text, value));
         c.SelectedIndex = 0;
@@ -429,12 +499,32 @@ public sealed class SettingsForm : Form
             bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
             using var back = new SolidBrush(hot ? Color.FromArgb(0, 95, 184) : InputBack);
             e.Graphics.FillRectangle(back, e.Bounds);
-            var color = c.Enabled ? Color.White : TextDisabled;
+            var color = c.Locked ? TextDisabled : TextNormal;
             TextRenderer.DrawText(e.Graphics, c.Items[e.Index]!.ToString(), c.Font,
                 new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height), color,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
         };
         return c;
+    }
+
+    /// <summary>
+    /// Drop-down that can be "locked": it ignores mouse and keyboard but stays Enabled, because a really disabled
+    /// ComboBox is painted by the system in light gray no matter what colors are set.
+    /// </summary>
+    private sealed class DarkCombo : ComboBox
+    {
+        private bool _locked;
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool Locked { get => _locked; set { _locked = value; Invalidate(); } }
+
+        protected override void WndProc(ref Message m)
+        {
+            // WM_KEYDOWN, WM_CHAR, WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, WM_MOUSEWHEEL
+            if (_locked && m.Msg is 0x100 or 0x102 or 0x201 or 0x203 or 0x20A) return;
+            base.WndProc(ref m);
+        }
     }
 
     private static T Selected<T>(ComboBox c) => ((Choice<T>)c.SelectedItem!).Value;
@@ -446,6 +536,235 @@ public sealed class SettingsForm : Form
             if (EqualityComparer<T>.Default.Equals(item.Value, value)) { c.SelectedItem = item; return; }
         }
         c.SelectedIndex = 0;
+    }
+
+    // ───────── Navigation button ─────────
+    private sealed class NavButton : Control
+    {
+        private bool _selected, _hot;
+
+        public NavButton(string text)
+        {
+            Text = text;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                     | ControlStyles.Selectable | ControlStyles.StandardClick, true);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+        }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool Selected { get => _selected; set { _selected = value; Invalidate(); } }
+
+        protected override void OnMouseEnter(EventArgs e) { _hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hot = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override bool IsInputKey(Keys keyData) => keyData is Keys.Enter or Keys.Space || base.IsInputKey(keyData);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space) OnClick(EventArgs.Empty);
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(NavBack);
+            if (_selected || _hot)
+            {
+                using var back = new SolidBrush(_selected ? Color.FromArgb(48, 48, 50) : Color.FromArgb(38, 38, 40));
+                g.FillRectangle(back, 0, 0, Width, Height);
+            }
+            if (_selected)
+            {
+                using var bar = new SolidBrush(Accent);
+                g.FillRectangle(bar, 0, 9, 3, Height - 18);
+            }
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(16, 0, Width - 16, Height), TextNormal,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+            if (Focused && !_selected)
+                ControlPaint.DrawFocusRectangle(g, new Rectangle(1, 1, Width - 3, Height - 3), TextNormal, NavBack);
+        }
+    }
+
+    // ───────── Gradient (color bar) editor ─────────
+    /// <summary>
+    /// Gradient bar like in a slide editor: drag a stop to move it, click the bar to add one (up to 8),
+    /// double-click or "Stop color…" to recolor it, right-click to remove it (at least 2 stay).
+    /// </summary>
+    private sealed class GradientBar : Control
+    {
+        private const int MaxStops = 8, MinStops = 2, Margin8 = 10, BarTop = 8, BarHeight = 22;
+        private sealed class Stop { public double Pos; public Color Color; }
+        private readonly List<Stop> _stops = new();
+        private Stop? _selected, _drag;
+
+        public event EventHandler? Changed;
+
+        public GradientBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                     | ControlStyles.Selectable, true);
+            Size = new Size(400, 44);
+            BackColor = CardBack;
+            TabStop = true;
+        }
+
+        public void SetStops(IEnumerable<(double Pos, Color Color)> stops)
+        {
+            _stops.Clear();
+            foreach (var (pos, color) in stops.Take(MaxStops)) _stops.Add(new Stop { Pos = Math.Clamp(pos, 0, 1), Color = color });
+            while (_stops.Count < MinStops) _stops.Add(new Stop { Pos = _stops.Count == 0 ? 0 : 1, Color = Color.White });
+            _stops.Sort((a, b) => a.Pos.CompareTo(b.Pos));
+            _selected = _stops[0];
+            Invalidate();
+        }
+
+        public IReadOnlyList<(double Pos, string Hex)> GetStops() =>
+            _stops.OrderBy(s => s.Pos).Select(s => (Math.Round(s.Pos, 3), $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}")).ToList();
+
+        private Rectangle BarRect => new(Margin8, BarTop, Width - 2 * Margin8, BarHeight);
+        private int XOf(Stop s) => BarRect.Left + (int)Math.Round(s.Pos * BarRect.Width);
+
+        private Color ColorAt(double pos)
+        {
+            var sorted = _stops.OrderBy(s => s.Pos).ToList();
+            if (pos <= sorted[0].Pos) return sorted[0].Color;
+            for (int i = 1; i < sorted.Count; i++)
+            {
+                if (pos > sorted[i].Pos) continue;
+                var a = sorted[i - 1]; var b = sorted[i];
+                double t = b.Pos - a.Pos < 1e-6 ? 1 : (pos - a.Pos) / (b.Pos - a.Pos);
+                return Color.FromArgb((int)(a.Color.R + (b.Color.R - a.Color.R) * t),
+                                      (int)(a.Color.G + (b.Color.G - a.Color.G) * t),
+                                      (int)(a.Color.B + (b.Color.B - a.Color.B) * t));
+            }
+            return sorted[^1].Color;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(CardBack);
+            var bar = BarRect;
+            var sorted = _stops.OrderBy(s => s.Pos).ToList();
+            var positions = new List<float>(); var colors = new List<Color>();
+            if (sorted[0].Pos > 0) { positions.Add(0); colors.Add(sorted[0].Color); }
+            foreach (var s in sorted) { positions.Add((float)s.Pos); colors.Add(s.Color); }
+            if (sorted[^1].Pos < 1) { positions.Add(1); colors.Add(sorted[^1].Color); }
+            using (var brush = new LinearGradientBrush(bar, Color.Black, Color.White, LinearGradientMode.Horizontal))
+            {
+                brush.InterpolationColors = new ColorBlend { Positions = positions.ToArray(), Colors = colors.ToArray() };
+                g.FillRectangle(brush, bar);
+            }
+            using (var border = new Pen(Color.FromArgb(120, 120, 125))) g.DrawRectangle(border, bar.X, bar.Y, bar.Width - 1, bar.Height - 1);
+
+            foreach (var s in _stops)
+            {
+                int x = XOf(s);
+                var marker = new Rectangle(x - 5, bar.Top - 5, 10, bar.Height + 10);
+                using var fill = new SolidBrush(s.Color);
+                g.FillRectangle(fill, marker);
+                using var outer = new Pen(s == _selected ? Accent : Color.White, s == _selected ? 2.5f : 1.5f);
+                g.DrawRectangle(outer, marker);
+            }
+            if (!Enabled)
+            {
+                using var veil = new SolidBrush(Color.FromArgb(150, CardBack));
+                g.FillRectangle(veil, ClientRectangle);
+            }
+        }
+
+        private Stop? HitStop(Point p)
+        {
+            foreach (var s in _stops.OrderByDescending(s => s == _selected))
+                if (Math.Abs(p.X - XOf(s)) <= 7 && p.Y >= BarTop - 6 && p.Y <= BarTop + BarHeight + 6) return s;
+            return null;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Focus();
+            base.OnMouseDown(e);
+            var hit = HitStop(e.Location);
+            if (e.Button == MouseButtons.Right)
+            {
+                if (hit != null) Remove(hit);
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            if (hit == null && BarRect.Contains(e.Location) && _stops.Count < MaxStops)
+            {
+                double pos = Math.Clamp((e.X - BarRect.Left) / (double)BarRect.Width, 0, 1);
+                hit = new Stop { Pos = pos, Color = ColorAt(pos) };
+                _stops.Add(hit);
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+            if (hit != null) { _selected = hit; _drag = hit; }
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_drag != null)
+            {
+                _drag.Pos = Math.Round(Math.Clamp((e.X - BarRect.Left) / (double)BarRect.Width, 0, 1), 2);
+                Invalidate();
+            }
+            Cursor = HitStop(e.Location) != null ? Cursors.SizeWE : Cursors.Default;
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_drag != null) { _drag = null; Changed?.Invoke(this, EventArgs.Empty); }
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            base.OnMouseDoubleClick(e);
+            if (e.Button == MouseButtons.Left && HitStop(e.Location) is { } hit) { _selected = hit; ChooseSelectedColor(); }
+        }
+
+        protected override bool IsInputKey(Keys keyData) => keyData is Keys.Delete or Keys.Left or Keys.Right || base.IsInputKey(keyData);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (_selected == null) return;
+            if (e.KeyCode == Keys.Delete) RemoveSelected();
+            else if (e.KeyCode is Keys.Left or Keys.Right)
+            {
+                _selected.Pos = Math.Round(Math.Clamp(_selected.Pos + (e.KeyCode == Keys.Left ? -0.01 : 0.01), 0, 1), 2);
+                Changed?.Invoke(this, EventArgs.Empty);
+                Invalidate();
+            }
+        }
+
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+        public void ChooseSelectedColor()
+        {
+            if (_selected == null) return;
+            using var dlg = new ColorDialog { FullOpen = true, Color = _selected.Color };
+            if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+            _selected.Color = dlg.Color;
+            Changed?.Invoke(this, EventArgs.Empty);
+            Invalidate();
+        }
+
+        public void RemoveSelected() { if (_selected != null) Remove(_selected); }
+
+        private void Remove(Stop stop)
+        {
+            if (_stops.Count <= MinStops) return;
+            _stops.Remove(stop);
+            if (_selected == stop) _selected = _stops.OrderBy(s => s.Pos).First();
+            Changed?.Invoke(this, EventArgs.Empty);
+            Invalidate();
+        }
     }
 
     // ───────── Color button ─────────
@@ -468,14 +787,14 @@ public sealed class SettingsForm : Form
         private readonly bool _allowNull;
         private Color? _value;
 
-        public ColorButton(Color glass, bool allowNull = false)
+        public ColorButton(bool allowNull = false)
         {
             _allowNull = allowNull;
             FlatStyle = FlatStyle.Flat;
             UseVisualStyleBackColor = false;
             FlatAppearance.BorderColor = Color.FromArgb(150, 150, 155);
             Width = 90; Height = 26;
-            Margin = new Padding(0, 1, 6, 1);
+            Margin = new Padding(0, 1, 8, 1);
             Sync();
         }
 
@@ -541,89 +860,140 @@ public sealed class SettingsForm : Form
     }
 
     // ───────── Settings <-> UI ─────────
+    private static bool IsTempSource(LavaColorSource s) => s is LavaColorSource.MaxTemp or LavaColorSource.CpuTemp or LavaColorSource.GpuTemp;
+
+    /// <summary>Temperatures are °C, everything else is percent: switch the unit and (when the kind changes) the default range.</summary>
+    private void OnColorSourceChanged()
+    {
+        bool temp = IsTempSource(Selected<LavaColorSource>(_cboColorSrc));
+        _lblUnit.Text = temp ? "°C" : "%";
+        _numColorMin.Minimum = _numColorMax.Minimum = temp ? -20 : 0;
+        _numColorMax.Maximum = _numColorMin.Maximum = temp ? 150 : 100;
+        if (_loading) return;
+        _numColorMin.Value = temp ? 35 : 0;
+        _numColorMax.Value = temp ? 90 : 100;
+    }
+
+    private static Color ParseColor(string hex)
+    {
+        try { return ColorTranslator.FromHtml(hex); }
+        catch (Exception ex) when (ex is ArgumentException or FormatException) { return Color.White; }
+    }
+
+    private static decimal Clamp(NumericUpDown n, double value) => Math.Clamp((decimal)value, n.Minimum, n.Maximum);
+
     private void LoadToUi(UserSettings s)
     {
+        _loading = true;
         Select(_cboModule, s.RightFrameModule);
+        Select(_cboTheme, s.ThemeStyle);
+        Select(_cboGraph, s.GraphStyle);
+        _numRefresh.Value = Math.Clamp(s.RefreshMs, (int)_numRefresh.Minimum, (int)_numRefresh.Maximum);
+        _chkStartup.Checked = s.StartWithWindows;
 
         _chkCpuUsage.Checked = s.ShowUsage.Cpu;
         _chkGpuUsage.Checked = s.ShowUsage.Gpu;
         _chkCpuTemp.Checked = s.ShowTemp.Cpu;
         _chkGpuTemp.Checked = s.ShowTemp.Gpu;
         _chkGraphs.Checked = s.ShowMiniGraphs;
-
+        _numWarnCpu.Value = Math.Clamp(s.WarningTempC.Cpu, (int)_numWarnCpu.Minimum, (int)_numWarnCpu.Maximum);
+        _numWarnGpu.Value = Math.Clamp(s.WarningTempC.Gpu, (int)_numWarnGpu.Minimum, (int)_numWarnGpu.Maximum);
         _btnText.SetHex(s.Colors.Text);
         _btnGraphCpu.SetHex(s.Colors.GraphCpu);
         _btnGraphGpu.SetHex(s.Colors.GraphGpu);
         _btnWarning.SetHex(s.Colors.Warning);
 
-        _numWarnCpu.Value = Math.Clamp(s.WarningTempC.Cpu, (int)_numWarnCpu.Minimum, (int)_numWarnCpu.Maximum);
-        _numWarnGpu.Value = Math.Clamp(s.WarningTempC.Gpu, (int)_numWarnGpu.Minimum, (int)_numWarnGpu.Maximum);
-        _numRefresh.Value = Math.Clamp(s.RefreshMs, (int)_numRefresh.Minimum, (int)_numRefresh.Maximum);
-        _chkStartup.Checked = s.StartWithWindows;
-
-        Select(_cboMotion, s.LavaLamp.MotionSource);
         Select(_cboColorSrc, s.LavaColorSource);
-        _btnCold.SetHex(s.LavaColorStops[0].Color);
-        _btnHot.SetHex(s.LavaColorStops[^1].Color);
-        _chkRamSize.Checked = s.LavaLamp.UseRamForBlobSize;
-        _trkIntensity.Value = Math.Clamp((int)Math.Round(s.LavaLamp.Intensity * 100), 0, 200);
-        _lblIntensity.Text = (_trkIntensity.Value / 100.0).ToString("0.00");
+        OnColorSourceChanged();                          // sets the limits before the values go in
+        _numColorMin.Value = Clamp(_numColorMin, s.LavaColorMin);
+        _numColorMax.Value = Clamp(_numColorMax, s.LavaColorMax);
+        _gradient.SetStops(s.LavaColorStops.Select(x => (x.Position, ParseColor(x.Color))));
+        _trkSpread.Value = Math.Clamp((int)Math.Round(s.LavaSizeSpread * 100), _trkSpread.Minimum, _trkSpread.Maximum);
+        _numChangeMean.Value = Clamp(_numChangeMean, s.LavaChangeMeanSeconds);
+        _numAlpha.Value = Clamp(_numAlpha, s.LavaChangeAlpha);
+        _numBeta.Value = Clamp(_numBeta, s.LavaChangeBeta);
+        Select(_cboMotion, s.LavaLamp.MotionSource);
+        _trkBubble.Value = Math.Clamp((int)Math.Round(s.LavaBubbleScale * 100), _trkBubble.Minimum, _trkBubble.Maximum);
+        _trkIntensity.Value = Math.Clamp((int)Math.Round(s.LavaLamp.Intensity * 100), _trkIntensity.Minimum, _trkIntensity.Maximum);
         _numFps.Value = Math.Clamp(s.LavaLamp.Fps, (int)_numFps.Minimum, (int)_numFps.Maximum);
+        _chkRamSize.Checked = s.LavaLamp.UseRamForBlobSize;
+        _chkMusic.Checked = s.LavaFollowMusic;
+
+        _chkCover.Checked = s.MediaShowCover;
+        _chkButtons.Checked = s.MediaShowButtons;
+        _chkLampBack.Checked = s.MediaLampBackground;
+        _trkLampOpacity.Value = Math.Clamp((int)Math.Round(s.MediaLampOpacity * 100), _trkLampOpacity.Minimum, _trkLampOpacity.Maximum);
+        _numScrollSpeed.Value = Clamp(_numScrollSpeed, s.MediaTitleScrollSpeed);
+        _numScrollPause.Value = Clamp(_numScrollPause, s.MediaTitleScrollPauseSeconds);
 
         SetImagePath(s.ImageGif.FilePath);
         Select(_cboFit, s.ImageGif.FitMode);
 
+        _loading = false;
         UpdateEnabledState();
     }
 
-    // Starts from the current settings so fields this form doesn't show (theme, media, middle color stops...) are kept.
     private UserSettings ReadFromUi() => _service.Current with
     {
         RightFrameModule = Selected<RightModule>(_cboModule),
+        ThemeStyle = Selected<ThemeStyle>(_cboTheme),
+        GraphStyle = Selected<GraphStyle>(_cboGraph),
+        RefreshMs = (int)_numRefresh.Value,
+        StartWithWindows = _chkStartup.Checked,
         ShowUsage = new CpuGpu<bool>(_chkCpuUsage.Checked, _chkGpuUsage.Checked),
         ShowTemp = new CpuGpu<bool>(_chkCpuTemp.Checked, _chkGpuTemp.Checked),
         ShowMiniGraphs = _chkGraphs.Checked,
+        WarningTempC = new CpuGpu<int>((int)_numWarnCpu.Value, (int)_numWarnGpu.Value),
         Colors = new ColorSettings(
             Text: _btnText.Hex,
             GraphCpu: _btnGraphCpu.Hex,
             GraphGpu: _btnGraphGpu.Hex,
             Warning: _btnWarning.Hex ?? "#DC2626"),
-        WarningTempC = new CpuGpu<int>((int)_numWarnCpu.Value, (int)_numWarnGpu.Value),
-        RefreshMs = (int)_numRefresh.Value,
-        StartWithWindows = _chkStartup.Checked,
+        LavaColorSource = Selected<LavaColorSource>(_cboColorSrc),
+        LavaColorMin = (double)_numColorMin.Value,
+        LavaColorMax = (double)_numColorMax.Value,
+        LavaColorStops = _gradient.GetStops().Select(x => new LavaColorStop(x.Pos, x.Hex)).ToList(),
+        LavaSizeSpread = _trkSpread.Value / 100.0,
+        LavaChangeMeanSeconds = (double)_numChangeMean.Value,
+        LavaChangeAlpha = (double)_numAlpha.Value,
+        LavaChangeBeta = (double)_numBeta.Value,
+        LavaBubbleScale = _trkBubble.Value / 100.0,
+        LavaFollowMusic = _chkMusic.Checked,
         LavaLamp = new LavaLampSettings(
             MotionSource: Selected<MotionSource>(_cboMotion),
             UseRamForBlobSize: _chkRamSize.Checked,
             Intensity: _trkIntensity.Value / 100.0,
             Fps: (int)_numFps.Value),
-        LavaColorSource = Selected<LavaColorSource>(_cboColorSrc),
-        LavaColorStops = WithEndColors(_service.Current.LavaColorStops,
-                                       _btnCold.Hex ?? "#7FD4FF", _btnHot.Hex ?? "#FF5A2A"),
+        MediaShowCover = _chkCover.Checked,
+        MediaShowButtons = _chkButtons.Checked,
+        MediaLampBackground = _chkLampBack.Checked,
+        MediaLampOpacity = _trkLampOpacity.Value / 100.0,
+        MediaTitleScrollSpeed = (double)_numScrollSpeed.Value,
+        MediaTitleScrollPauseSeconds = (double)_numScrollPause.Value,
         ImageGif = new ImageGifSettings(
             FilePath: _imagePath,
             FitMode: Selected<ImageFitMode>(_cboFit))
     };
 
-    /// <summary>Cold/Hot buttons edit the first and last gradient stop; any stops in between are kept.</summary>
-    private static IReadOnlyList<LavaColorStop> WithEndColors(IReadOnlyList<LavaColorStop> stops, string cold, string hot)
-    {
-        if (stops.Count < 2) return [new(0.0, cold), new(1.0, hot)];
-        var copy = stops.ToArray();
-        copy[0] = copy[0] with { Color = cold };
-        copy[^1] = copy[^1] with { Color = hot };
-        return copy;
-    }
-
     private void UpdateEnabledState()
     {
         var module = Selected<RightModule>(_cboModule);
-        foreach (var c in _lavaControls) c.Enabled = module == RightModule.LavaLamp;
+        foreach (var c in _lavaControls) c.Enabled = module is RightModule.LavaLamp or RightModule.Smtc;
+        foreach (var c in _mediaControls) c.Enabled = module == RightModule.Smtc;
         foreach (var c in _imageControls) c.Enabled = module == RightModule.ImageGif;
     }
 
     // ───────── Save ─────────
     private void OnSave(object? sender, EventArgs e)
     {
+        if (_numColorMin.Value >= _numColorMax.Value)
+        {
+            SelectPage(_pages.Count > 2 ? 2 : 0);
+            MessageBox.Show(this, "The color range's minimum must be smaller than its maximum.", "WinTaskStat",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         var s = ReadFromUi();   // immutable: changes below replace parts of it with "with"
 
         if (!string.IsNullOrEmpty(s.ImageGif.FilePath))
