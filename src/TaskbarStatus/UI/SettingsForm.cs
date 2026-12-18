@@ -684,7 +684,6 @@ public sealed class SettingsForm : Form
         private sealed class Stop { public double Pos; public Color Color; }
         private readonly List<Stop> _stops = new();
         private Stop? _selected, _drag;
-        private int _limitSide;   // -1 / +1 while a drag is pushing against the left / right end, else 0
 
         public event EventHandler? Changed;
 
@@ -746,21 +745,13 @@ public sealed class SettingsForm : Form
             }
             using (var border = new Pen(Color.FromArgb(120, 120, 125))) g.DrawRectangle(border, bar.X, bar.Y, bar.Width - 1, bar.Height - 1);
 
-            if (_limitSide != 0)
-            {
-                // the dragged stop hit the end of the bar: light up that end like a wall
-                int wallX = _limitSide < 0 ? bar.Left : bar.Right - 1;
-                using var wall = new Pen(Color.FromArgb(255, 170, 60), 3f);
-                g.DrawLine(wall, wallX, bar.Top - 6, wallX, bar.Bottom + 6);
-            }
             foreach (var s in _stops)
             {
                 int x = XOf(s);
                 var marker = new Rectangle(x - 5, bar.Top - 5, 10, bar.Height + 10);
                 using var fill = new SolidBrush(s.Color);
                 g.FillRectangle(fill, marker);
-                bool stuck = s == _drag && _limitSide != 0;
-                using var outer = new Pen(stuck ? Color.FromArgb(255, 170, 60) : s == _selected ? Accent : Color.White, s == _selected ? 2.5f : 1.5f);
+                using var outer = new Pen(s == _selected ? Accent : Color.White, s == _selected ? 2.5f : 1.5f);
                 g.DrawRectangle(outer, marker);
             }
             if (!Enabled)
@@ -804,9 +795,7 @@ public sealed class SettingsForm : Form
             base.OnMouseMove(e);
             if (_drag != null)
             {
-                double raw = (e.X - BarRect.Left) / (double)BarRect.Width;
-                _drag.Pos = Math.Round(Math.Clamp(raw, 0, 1), 2);
-                _limitSide = raw <= 0 ? -1 : raw >= 1 ? 1 : 0;
+                _drag.Pos = Math.Round(Math.Clamp((e.X - BarRect.Left) / (double)BarRect.Width, 0, 1), 2);
                 Invalidate();
             }
             Cursor = HitStop(e.Location) != null ? Cursors.SizeWE : Cursors.Default;
@@ -815,7 +804,7 @@ public sealed class SettingsForm : Form
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (_drag != null) { _drag = null; _limitSide = 0; Invalidate(); Changed?.Invoke(this, EventArgs.Empty); }
+            if (_drag != null) { _drag = null; Changed?.Invoke(this, EventArgs.Empty); }
         }
 
         protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -833,8 +822,7 @@ public sealed class SettingsForm : Form
             if (e.KeyCode == Keys.Delete) RemoveSelected();
             else if (e.KeyCode is Keys.Left or Keys.Right)
             {
-                double next = _selected.Pos + (e.KeyCode == Keys.Left ? -0.01 : 0.01);
-                _selected.Pos = Math.Round(Math.Clamp(next, 0, 1), 2);
+                _selected.Pos = Math.Round(Math.Clamp(_selected.Pos + (e.KeyCode == Keys.Left ? -0.01 : 0.01), 0, 1), 2);
                 Changed?.Invoke(this, EventArgs.Empty);
                 Invalidate();
             }
