@@ -237,7 +237,7 @@ public sealed class SettingsForm : Form
         _cboColorMotion.SelectedIndexChanged += (_, _) => UpdateEnabledState();
         _lavaControls.Add(Row("Color changes by:", _cboColorMotion));
         _numWavePeriod = NumD(2, 120, 1, 0, 70);
-        _waveRows.Add(Row("Wave period (s):", Flow(_numWavePeriod, Hint("one full sweep (Beat uses it when silent)"))));
+        _waveRows.Add(Row("Wave period (s):", Flow(_numWavePeriod, Hint("one full sweep"))));
         _numBeatStep = NumD(0.01m, 0.3m, 0.01m, 2, 70);
         _beatRows.Add(Row("Beat push:", Flow(_numBeatStep, Hint("bigger = colors travel faster per beat"))));
         _cboColorSrc = Combo(("Max temperature", LavaColorSource.MaxTemp),
@@ -269,16 +269,16 @@ public sealed class SettingsForm : Form
         (_trkSpread, var lblSpread) = Slider(0, 100, 200, v => $"{v}%");
         _lavaControls.Add(Row("Blob difference:", Flow(_trkSpread, lblSpread)));
         _numChangeMean = NumD(0.2m, 5m, 0.1m, 1, 70);
-        _readingRows.Add(Row("Change time (s):", Flow(_numChangeMean, Hint("mean per blob, 0.2 – 5"))));
+        _lavaControls.Add(Row("Change time (s):", Flow(_numChangeMean, Hint("mean per blob, 0.2 – 5"))));
         _numAlpha = NumD(0.05m, 5m, 0.05m, 2, 70); _numBeta = NumD(0.5m, 5m, 0.1m, 1, 70);
-        _readingRows.Add(Row("Spread / shape:", Flow(Caption("α"), _numAlpha, Caption("β"), _numBeta)));
+        _lavaControls.Add(Row("Spread / shape:", Flow(Caption("α"), _numAlpha, Caption("β"), _numBeta)));
         _plot = new DistributionPlot { Margin = new Padding(0, 4, 0, 4) };
         void RefreshPlot() => _plot.SetParams((double)_numChangeMean.Value, (double)_numAlpha.Value, (double)_numBeta.Value);
         _numChangeMean.ValueChanged += (_, _) => RefreshPlot();
         _numAlpha.ValueChanged += (_, _) => RefreshPlot();
         _numBeta.ValueChanged += (_, _) => RefreshPlot();
         RefreshPlot();
-        _readingRows.Add(Row("Time spread:", _plot));
+        _lavaControls.Add(Row("Time spread:", _plot));
 
         Section("Motion & size");
         _cboMotion = Combo(("CPU usage", MotionSource.CpuUsage), ("GPU usage", MotionSource.GpuUsage));
@@ -467,6 +467,7 @@ public sealed class SettingsForm : Form
     {
         private readonly Control _a, _b;
         public RowHandle(Control a, Control b) { _a = a; _b = b; Visible = false; }
+        public void SetRowVisible(bool visible) { _a.Visible = visible; _b.Visible = visible; }
         protected override void OnEnabledChanged(EventArgs e)
         {
             SetLook(_a, Enabled);
@@ -986,7 +987,7 @@ public sealed class SettingsForm : Form
 
             using var meanPen = new Pen(Color.FromArgb(200, 255, 255, 255), 1f) { DashStyle = DashStyle.Dash };
             g.DrawLine(meanPen, X(realMean), plot.Top, X(realMean), plot.Bottom);
-            TextRenderer.DrawText(g, $"avg {realMean:0.00} s", Font, new Rectangle((int)plot.Right - 110, 0, 110, 16), TextNormal,
+            TextRenderer.DrawText(g, $"avg {realMean:0.00} s", Font, new Rectangle((int)plot.Right - 110, 0, 110, 20), TextNormal,
                 TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }
@@ -1249,15 +1250,22 @@ public sealed class SettingsForm : Form
             FitMode: Selected<ImageFitMode>(_cboFit))
     };
 
+    private static void ShowRow(Control handle, bool visible, bool enabled)
+    {
+        ((RowHandle)handle).SetRowVisible(visible);
+        handle.Enabled = enabled;
+    }
+
     private void UpdateEnabledState()
     {
         var module = Selected<RightModule>(_cboModule);
         bool lavaOn = module is RightModule.LavaLamp or RightModule.Smtc;
         var motion = Selected<LavaColorMotion>(_cboColorMotion);
         foreach (var c in _lavaControls) c.Enabled = lavaOn;
-        foreach (var c in _readingRows) c.Enabled = lavaOn && motion == LavaColorMotion.Reading;
-        foreach (var c in _waveRows) c.Enabled = lavaOn && motion != LavaColorMotion.Reading;
-        foreach (var c in _beatRows) c.Enabled = lavaOn && motion == LavaColorMotion.Beat;
+        // Rows that do not apply to the chosen way of changing color are hidden, not greyed out.
+        foreach (var c in _readingRows) ShowRow(c, motion == LavaColorMotion.Reading, lavaOn);
+        foreach (var c in _waveRows) ShowRow(c, motion == LavaColorMotion.Wave, lavaOn);
+        foreach (var c in _beatRows) ShowRow(c, motion == LavaColorMotion.Beat, lavaOn);
         foreach (var c in _mediaControls) c.Enabled = module == RightModule.Smtc;
         foreach (var c in _imageControls) c.Enabled = module == RightModule.ImageGif;
     }

@@ -211,10 +211,12 @@ public sealed class LavaLampRenderer : IDisposable
 
     private Color Shade(LavaColorBar bar, LavaColorVariation variation, double? reading, int blobIndex)
     {
-        if (variation.Motion != LavaColorMotion.Reading)
-            return bar.At(Math.Clamp(Spread(variation, MotionPosition(variation, blobIndex), blobIndex), 0, 1));
-        if (reading is null) return Color.FromArgb(255, 0x8F, 0xA3, 0xB8); // neutral: sensor unavailable
-        double target = bar.PositionOf(reading.Value);
+        // Where this blob's color wants to be: from a reading, or from the Wave / Beat motion.
+        // Either way the blob glides there over a random time (Change time, alpha, beta), so blobs never change in sync.
+        double target;
+        if (variation.Motion != LavaColorMotion.Reading) target = MotionPosition(variation, blobIndex);
+        else if (reading is null) return Color.FromArgb(255, 0x8F, 0xA3, 0xB8); // neutral: sensor unavailable
+        else target = bar.PositionOf(reading.Value);
 
         ref var change = ref _changes[blobIndex];
         double progress = change.Seconds > 0 ? Math.Min(1, (_clock - change.Start) / change.Seconds) : 1;
