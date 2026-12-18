@@ -38,6 +38,7 @@ public sealed class SettingsForm : Form
     // Text sits on opaque cards, NOT on the see-through black. GDI text edges are anti-aliased gray pixels;
     // on "transparent" black they stay opaque dark-gray and show up as black halos over the bright Acrylic.
     private static readonly Color CardBack = Color.FromArgb(38, 38, 43);
+    private static readonly Color Accent = Color.FromArgb(96, 205, 255);
     private string? _imagePath;
 
     private TableLayoutPanel _page = null!;    // vertical stack of cards, drawn on the see-through glass
@@ -57,6 +58,7 @@ public sealed class SettingsForm : Form
     private Label _lblIntensity = null!, _lblImage = null!;
     private NumericUpDown _numFps = null!;
     private ComboBox _cboFit = null!;
+    private Button _saveButton = null!;
 
     public SettingsForm(SettingsService service)
     {
@@ -79,11 +81,12 @@ public sealed class SettingsForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(560, 680);
+        ClientSize = new Size(620, 700);
         ShowInTaskbar = true;
 
         BuildUi();
         LoadToUi(_service.Current);
+        Shown += (_, _) => ActiveControl = _saveButton;   // keeps the first dropdown from opening with a white focus box
     }
 
     protected override void OnLoad(EventArgs e)
@@ -173,27 +176,32 @@ public sealed class SettingsForm : Form
 
         // — Hardware frame —
         Section("Hardware");
-        _chkCpuUsage = Check("CPU usage"); _chkGpuUsage = Check("GPU usage");
+        _chkCpuUsage = Check("CPU"); _chkGpuUsage = Check("GPU");
         Row("Show usage:", Flow(_chkCpuUsage, _chkGpuUsage));
-        _chkCpuTemp = Check("CPU temp"); _chkGpuTemp = Check("GPU temp"); _chkGraphs = Check("Mini graphs");
-        Row("Show temp:", Flow(_chkCpuTemp, _chkGpuTemp, _chkGraphs));
+        _chkCpuTemp = Check("CPU"); _chkGpuTemp = Check("GPU");
+        Row("Show temperature:", Flow(_chkCpuTemp, _chkGpuTemp));
+        _chkGraphs = Check("Mini graphs");
+        Row("Graphs:", _chkGraphs);
+        _numWarnCpu = Num(30, 120, 1, 70); _numWarnGpu = Num(30, 120, 1, 70);
+        Row("Warning at (°C):", Flow(Caption("CPU"), _numWarnCpu, Caption("GPU"), _numWarnGpu));
 
+        // — Colors —
+        Section("Colors");
         _btnText = new ColorButton(_glass, allowNull: true);
-        _btnWarning = new ColorButton(_glass);
-        var clearText = SmallButton("Default", (_, _) => _btnText.Value = null);
-        Row("Colors:", Flow(Caption("Text"), _btnText, clearText, Caption("Warning"), _btnWarning));
-
+        Row("Text:", Flow(_btnText, SmallButton("Reset", (_, _) => _btnText.Value = null)));
         _btnGraphCpu = new ColorButton(_glass, allowNull: true);
         _btnGraphGpu = new ColorButton(_glass, allowNull: true);
-        var clearGraph = SmallButton("Default", (_, _) => { _btnGraphCpu.Value = null; _btnGraphGpu.Value = null; });
-        Row("Graph colors:", Flow(Caption("CPU"), _btnGraphCpu, Caption("GPU"), _btnGraphGpu, clearGraph));
+        Row("Graphs:", Flow(Caption("CPU"), _btnGraphCpu, Caption("GPU"), _btnGraphGpu,
+                            SmallButton("Reset", (_, _) => { _btnGraphCpu.Value = null; _btnGraphGpu.Value = null; })));
+        _btnWarning = new ColorButton(_glass);
+        Row("Warning:", _btnWarning);
 
-        _numWarnCpu = Num(30, 120, 1, 70); _numWarnGpu = Num(30, 120, 1, 70);
-        Row("Warning (°C):", Flow(Caption("CPU"), _numWarnCpu, Caption("GPU"), _numWarnGpu));
-
+        // — General —
+        Section("General");
         _numRefresh = Num(250, 10_000, 250, 90);
+        Row("Refresh (ms):", _numRefresh);
         _chkStartup = Check("Start with Windows");
-        Row("Refresh (ms):", Flow(_numRefresh, _chkStartup));
+        Row("Startup:", _chkStartup);
 
         // — Lava lamp —
         Section("Lava lamp");
@@ -241,6 +249,7 @@ public sealed class SettingsForm : Form
         var save = new Button { Text = "Save", DialogResult = DialogResult.None, Width = 96, Height = 30 };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 96, Height = 30 };
         StyleButton(save); StyleButton(cancel);
+        _saveButton = save;
         save.Click += OnSave;
         AcceptButton = save;
         CancelButton = cancel;
@@ -267,18 +276,18 @@ public sealed class SettingsForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            Padding = new Padding(14, 8, 14, 10),
-            Margin = new Padding(0, 0, 0, 10),
+            Padding = new Padding(16, 10, 16, 12),
+            Margin = new Padding(0, 0, 0, 12),
             BackColor = CardBack
         };
-        _card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+        _card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         _card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _page.Controls.Add(_card);
 
         var l = new Label
         {
-            Text = title, AutoSize = true, ForeColor = Color.White, BackColor = CardBack,
-            Font = new Font(Font, FontStyle.Bold), Margin = new Padding(0, 2, 0, 6)
+            Text = title, AutoSize = true, ForeColor = Accent, BackColor = CardBack,
+            Font = new Font("Segoe UI Semibold", 10.5f), Margin = new Padding(0, 2, 0, 8)
         };
         _card.Controls.Add(l);
         _card.SetColumnSpan(l, 2);
@@ -355,13 +364,16 @@ public sealed class SettingsForm : Form
             FlowDirection = FlowDirection.LeftToRight, BackColor = CardBack, Margin = Padding.Empty
         };
         f.Controls.AddRange(children);
+        // A leading caption sits flush with the row's left edge, like the other controls.
+        if (children.Length > 0 && children[0] is Label first)
+            first.Margin = new Padding(0, first.Margin.Top, first.Margin.Right, first.Margin.Bottom);
         return f;
     }
 
     private Label Caption(string text) => new()
     {
         Text = text, AutoSize = true, ForeColor = Color.White, BackColor = CardBack,
-        Margin = new Padding(8, 7, 6, 0)
+        Margin = new Padding(12, 7, 6, 0)
     };
 
     private CheckBox Check(string text) => new()
@@ -408,6 +420,20 @@ public sealed class SettingsForm : Form
         };
         foreach (var (text, value) in items) c.Items.Add(new Choice<T>(text, value));
         c.SelectedIndex = 0;
+        // Owner-drawn so the box and list match the dark cards instead of the system's white.
+        c.DrawMode = DrawMode.OwnerDrawFixed;
+        c.ItemHeight = 22;
+        c.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0) return;
+            bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            using var back = new SolidBrush(hot ? Color.FromArgb(0, 95, 184) : InputBack);
+            e.Graphics.FillRectangle(back, e.Bounds);
+            var color = c.Enabled ? Color.White : TextDisabled;
+            TextRenderer.DrawText(e.Graphics, c.Items[e.Index]!.ToString(), c.Font,
+                new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height), color,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+        };
         return c;
     }
 
