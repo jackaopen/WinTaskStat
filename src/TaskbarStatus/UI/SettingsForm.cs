@@ -90,6 +90,17 @@ public sealed class SettingsForm : Form
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden), Browsable(false)]
     public Action? RestartRequested { get; init; }
 
+    private bool _startupAtOpen;
+    private bool _saved;
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        // Auto-start is applied the moment its button is clicked; anything but Save puts it back.
+        if (!e.Cancel && !_saved && SettingsService.IsStartupEnabled() != _startupAtOpen)
+            SettingsService.ApplyStartup(_startupAtOpen);
+    }
+
     private void UpdateStartupButton() =>
         _btnStartup.Text = _chkStartup.Checked ? "Auto-start: On" : "Auto-start: Off";
 
@@ -285,7 +296,8 @@ public sealed class SettingsForm : Form
 
         // — Save / Cancel bar —
         var save = new LockableButton { Text = "Save", DialogResult = DialogResult.None, Width = 96, Height = 30 };
-        var cancel = new LockableButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 96, Height = 30 };
+        var cancel = new LockableButton { Text = "Cancel", Width = 96, Height = 30 };
+        cancel.Click += (_, _) => Close();   // FormClosing below undoes anything applied immediately
         StyleButton(save); StyleButton(cancel);
         save.BackColor = AccentBack; save.FlatAppearance.BorderColor = AccentBack;
         _saveButton = save;
@@ -1110,6 +1122,7 @@ public sealed class SettingsForm : Form
         Select(_cboGraph, s.GraphStyle);
         _numRefresh.Value = Math.Clamp(s.RefreshMs, (int)_numRefresh.Minimum, (int)_numRefresh.Maximum);
         _chkStartup.Checked = s.StartWithWindows || SettingsService.IsStartupEnabled();
+        _startupAtOpen = SettingsService.IsStartupEnabled();
         UpdateStartupButton();
 
         _chkCpuUsage.Checked = s.ShowUsage.Cpu;
@@ -1242,6 +1255,7 @@ public sealed class SettingsForm : Form
             return;
         }
 
+        _saved = true;
         DialogResult = DialogResult.OK;
         Close();
     }
