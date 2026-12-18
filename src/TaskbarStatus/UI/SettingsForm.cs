@@ -541,7 +541,8 @@ public sealed class SettingsForm : Form
 
     private Button SmallButton(string text, EventHandler onClick)
     {
-        var b = new LockableButton { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(80, 28), Margin = new Padding(0, 1, 8, 1) };
+        int textWidth = TextRenderer.MeasureText(text, Font).Width;   // fixed height so every button in a row matches
+        var b = new LockableButton { Text = text, AutoSize = false, Size = new Size(Math.Max(80, textWidth + 28), 28), Margin = new Padding(0, 1, 8, 1) };
         StyleButton(b);
         b.Click += onClick;
         return b;
