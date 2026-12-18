@@ -91,13 +91,15 @@ public sealed class SettingsForm : Form
     public Action? RestartRequested { get; init; }
 
     private bool _startupAtOpen;
-    private bool _saved;
+    private Button _cancelButton = null!;
+    private Label _savedLabel = null!;
+    private System.Windows.Forms.Timer _savedTimer = null!;
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
         // Auto-start is applied the moment its button is clicked; anything but Save puts it back.
-        if (!e.Cancel && !_saved && SettingsService.IsStartupEnabled() != _startupAtOpen)
+        if (!e.Cancel && SettingsService.IsStartupEnabled() != _startupAtOpen)
             SettingsService.ApplyStartup(_startupAtOpen);
     }
 
@@ -302,7 +304,6 @@ public sealed class SettingsForm : Form
         save.BackColor = AccentBack; save.FlatAppearance.BorderColor = AccentBack;
         _saveButton = save;
         save.Click += OnSave;
-        AcceptButton = save;
         CancelButton = cancel;
 
         var bar = new FlowLayoutPanel
@@ -310,8 +311,17 @@ public sealed class SettingsForm : Form
             Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.RightToLeft,
             Padding = new Padding(18, 12, 18, 0), BackColor = NavBack
         };
+        _cancelButton = cancel;
+        _savedLabel = new Label
+        {
+            Text = "Saved ✓", AutoSize = true, UseMnemonic = false, ForeColor = Accent, BackColor = NavBack,
+            Margin = new Padding(0, 8, 14, 0), Visible = false
+        };
+        _savedTimer = new System.Windows.Forms.Timer { Interval = 2500 };
+        _savedTimer.Tick += (_, _) => { _savedTimer.Stop(); _savedLabel.Visible = false; };
         bar.Controls.Add(cancel);
         bar.Controls.Add(save);
+        bar.Controls.Add(_savedLabel);
 
         Controls.Add(_content);   // Fill first, then edge-docked controls
         Controls.Add(_nav);
@@ -1255,8 +1265,10 @@ public sealed class SettingsForm : Form
             return;
         }
 
-        _saved = true;
-        DialogResult = DialogResult.OK;
-        Close();
+        // Stay open: the saved state becomes the baseline that Cancel/close falls back to.
+        _startupAtOpen = SettingsService.IsStartupEnabled();
+        _cancelButton.Text = "Close";
+        _savedLabel.Visible = true;
+        _savedTimer.Stop(); _savedTimer.Start();
     }
 }
