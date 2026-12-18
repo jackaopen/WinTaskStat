@@ -215,35 +215,81 @@ public sealed class SettingsService
         return dest;
     }
 
-    /// <summary>True when this app is registered in the current user's Run key.</summary>
+    private const string StartupTaskName = "WinTaskStat";
+
+    private static int RunSchtasks(string args)
+    {
+        using var p = Process.Start(new ProcessStartInfo("schtasks.exe", args)
+        {
+            CreateNoWindow = true, UseShellExecute = false,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+        })!;
+        p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
+        p.WaitForExit(10000);
+        return p.ExitCode;
+    }
+
+    /// <summary>
+    /// True when a logon task is registered. The app needs administrator rights, so auto-start uses a
+    /// scheduled task run with highest privileges: unlike a Run-key entry it starts without a UAC prompt.
+    /// </summary>
     public static bool IsStartupEnabled()
     {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunValueName) is string;
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
-        {
-            return false;
-        }
+        try { return RunSchtasks($"/Query /TN \"{StartupTaskName}\"") == 0; }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
     }
 
     public static void ApplyStartup(bool enable)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            if (key is null) return;
-            if (enable && Environment.ProcessPath is { } exe)
-                key.SetValue(RunValueName, $"\"{exe}\"");
-            else
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+            RemoveLegacyRunKey();
+            if (!enable)
+            {
+                RunSchtasks($"/Delete /TN \"{StartupTaskName}\" /F");
+                return;
+            }
+            if (Environment.ProcessPath is not { } exe) return;
+            var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+            string Esc(string v) => System.Security.SecurityElement.Escape(v) ?? "";
+            var xml = $"""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+                  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{Esc(user)}</UserId></LogonTrigger></Triggers>
+                  <Principals><Principal id="Author"><UserId>{Esc(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+                  <Settings>
+                    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                    <AllowStartOnDemand>true</AllowStartOnDemand>
+                  </Settings>
+                  <Actions Context="Author"><Exec><Command>{Esc(exe)}</Command><WorkingDirectory>{Esc(Path.GetDirectoryName(exe) ?? "")}</WorkingDirectory></Exec></Actions>
+                </Task>
+                """;
+            var tmp = Path.Combine(Path.GetTempPath(), $"wts-task-{Guid.NewGuid():N}.xml");
+            try
+            {
+                File.WriteAllText(tmp, xml, System.Text.Encoding.Unicode);
+                RunSchtasks($"/Create /TN \"{StartupTaskName}\" /XML \"{tmp}\" /F");
+            }
+            finally { try { File.Delete(tmp); } catch { } }
         }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // Settings are already saved; failing to register autostart must not turn Save into a failure.
             Debug.WriteLine($"ApplyStartup failed: {ex.Message}");
         }
+    }
+
+    /// <summary>Earlier builds used the Run key, which prompts for UAC at sign-in; drop it so it can't double-start.</summary>
+    private static void RemoveLegacyRunKey()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            key?.DeleteValue(RunValueName, throwOnMissingValue: false);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
     }
 }
