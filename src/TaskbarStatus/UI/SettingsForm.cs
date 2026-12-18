@@ -276,8 +276,8 @@ public sealed class SettingsForm : Form
         _imageControls.Add(Row("Fit:", _cboFit));
 
         // — Save / Cancel bar —
-        var save = new Button { Text = "Save", DialogResult = DialogResult.None, Width = 96, Height = 30 };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 96, Height = 30 };
+        var save = new LockableButton { Text = "Save", DialogResult = DialogResult.None, Width = 96, Height = 30 };
+        var cancel = new LockableButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 96, Height = 30 };
         StyleButton(save); StyleButton(cancel);
         save.BackColor = AccentBack; save.FlatAppearance.BorderColor = AccentBack;
         _saveButton = save;
@@ -345,7 +345,7 @@ public sealed class SettingsForm : Form
     /// <summary>Starts a new card (opaque panel) with a small accent title; following Row() calls fill it.</summary>
     private void Section(string title)
     {
-        _card = new TableLayoutPanel
+        _card = new CardPanel
         {
             Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
             Padding = new Padding(16, 10, 16, 12), Margin = new Padding(0, 0, 0, 12), BackColor = CardBack
@@ -446,7 +446,7 @@ public sealed class SettingsForm : Form
         Text = text, AutoSize = true, UseMnemonic = false, ForeColor = TextMuted, BackColor = CardBack, Margin = new Padding(8, 7, 6, 0), Tag = "muted"
     };
 
-    private CheckBox Check(string text) => new()
+    private CheckBox Check(string text) => new RoundCheck
     {
         Text = text, AutoSize = true, UseMnemonic = false, ForeColor = TextNormal, BackColor = CardBack, Margin = new Padding(0, 3, 18, 3)
     };
@@ -598,15 +598,18 @@ public sealed class SettingsForm : Form
         {
             var g = e.Graphics;
             g.Clear(NavBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             if (_selected || _hot)
             {
                 using var back = new SolidBrush(_selected ? Color.FromArgb(48, 48, 50) : Color.FromArgb(38, 38, 40));
-                g.FillRectangle(back, 0, 0, Width, Height);
+                using var path = RoundRect(new RectangleF(0.5f, 0.5f, Width - 2, Height - 1), 6);
+                g.FillPath(back, path);
             }
             if (_selected)
             {
                 using var bar = new SolidBrush(Accent);
-                g.FillRectangle(bar, 0, 9, 3, Height - 18);
+                using var path = RoundRect(new RectangleF(5, 10, 3, Height - 20), 1.5f);
+                g.FillPath(bar, path);
             }
             TextRenderer.DrawText(g, Text, Font, new Rectangle(16, 0, Width - 16, Height), TextNormal,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
@@ -802,10 +805,108 @@ public sealed class SettingsForm : Form
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool Locked { get; set; }
 
+        private bool _hot, _down;
+
+        protected override void OnMouseEnter(EventArgs e) { _hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hot = _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs mevent) { _down = true; Invalidate(); base.OnMouseDown(mevent); }
+        protected override void OnMouseUp(MouseEventArgs mevent) { _down = false; Invalidate(); base.OnMouseUp(mevent); }
+
         protected override void OnClick(EventArgs e)
         {
             if (Locked) return;
             base.OnClick(e);
+        }
+
+        /// <summary>Rounded (6 px) button in the Fluent style: soft border, lighter on hover.</summary>
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            var g = pevent.Graphics;
+            g.Clear(Parent?.BackColor ?? PageBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var fill = BackColor;
+            if (!Locked) fill = _down ? Darken(fill, 0.85) : _hot ? Lighten(fill, 0.12) : fill;
+            using var path = RoundRect(new RectangleF(0.5f, 0.5f, Width - 2, Height - 2), 6);
+            using var brush = new SolidBrush(fill);
+            using var pen = new Pen(Color.FromArgb(70, 255, 255, 255));
+            g.FillPath(brush, path);
+            g.DrawPath(pen, path);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    private static Color Lighten(Color c, double f) =>
+        Color.FromArgb(c.A, (int)(c.R + (255 - c.R) * f), (int)(c.G + (255 - c.G) * f), (int)(c.B + (255 - c.B) * f));
+
+    private static Color Darken(Color c, double f) => Color.FromArgb(c.A, (int)(c.R * f), (int)(c.G * f), (int)(c.B * f));
+
+    private static GraphicsPath RoundRect(RectangleF r, float radius)
+    {
+        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+        var p = new GraphicsPath();
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    /// <summary>Card with rounded corners and a hairline border (anti-aliased, unlike a clipping Region).</summary>
+    private sealed class CardPanel : TableLayoutPanel
+    {
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(PageBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = RoundRect(new RectangleF(0.5f, 0.5f, Width - 2, Height - 2), 8);
+            using var brush = new SolidBrush(CardBack);
+            using var pen = new Pen(Color.FromArgb(54, 54, 54));
+            g.FillPath(brush, path);
+            g.DrawPath(pen, path);
+        }
+    }
+
+    /// <summary>Check box with a rounded box that fills with the accent color when checked.</summary>
+    private sealed class RoundCheck : CheckBox
+    {
+        private const int Box = 18, Gap = 8;
+
+        public RoundCheck()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Cursor = Cursors.Hand;
+        }
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            var t = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix);
+            return new Size(Box + Gap + t.Width + 2, Math.Max(Box, t.Height) + 2);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int y = (Height - Box) / 2;
+            using var path = RoundRect(new RectangleF(1, y + 0.5f, Box - 2, Box - 2), 4);
+            if (Checked)
+            {
+                using var fill = new SolidBrush(Enabled ? Accent : Color.FromArgb(70, 110, 130));
+                g.FillPath(fill, path);
+                using var tick = new Pen(Color.FromArgb(0, 40, 64), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLines(tick, new[] { new PointF(5, y + 9.5f), new PointF(8, y + 12.5f), new PointF(13.5f, y + 5.5f) });
+            }
+            else
+            {
+                using var pen = new Pen(Color.FromArgb(Enabled ? 150 : 90, 150, 150, 155), 1.5f);
+                g.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(Box + Gap, 0, Width - Box - Gap, Height),
+                Enabled ? ForeColor : TextDisabled, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
         }
     }
 
