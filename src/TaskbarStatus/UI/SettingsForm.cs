@@ -95,9 +95,19 @@ public sealed class SettingsForm : Form
     private Label _savedLabel = null!;
     private System.Windows.Forms.Timer _savedTimer = null!;
 
+    private string _baseline = "";
+
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(ReadFromUi());
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
+        if (!e.Cancel && Snapshot() != _baseline)
+        {
+            var answer = MessageBox.Show(this, "You have unsaved changes. Save them before closing?", "WinTaskStat",
+                                         MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (answer == DialogResult.Cancel || (answer == DialogResult.Yes && !TrySave())) e.Cancel = true;
+        }
         // Auto-start is applied the moment its button is clicked; anything but Save puts it back.
         if (!e.Cancel && SettingsService.IsStartupEnabled() != _startupAtOpen)
             SettingsService.ApplyStartup(_startupAtOpen);
@@ -128,6 +138,7 @@ public sealed class SettingsForm : Form
         BuildUi();
         LoadToUi(_service.Current);
         SelectPage(0);
+        _baseline = Snapshot();
         Shown += (_, _) => ActiveControl = _saveButton;   // keeps the first control from opening with a focus box
     }
 
@@ -1228,14 +1239,16 @@ public sealed class SettingsForm : Form
     }
 
     // ───────── Save ─────────
-    private void OnSave(object? sender, EventArgs e)
+    private void OnSave(object? sender, EventArgs e) => TrySave();
+
+    private bool TrySave()
     {
         if (_numColorMin.Value >= _numColorMax.Value)
         {
             SelectPage(_pages.Count > 2 ? 2 : 0);
             MessageBox.Show(this, "The color range's minimum must be smaller than its maximum.", "WinTaskStat",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
+            return false;
         }
 
         var s = ReadFromUi();   // immutable: changes below replace parts of it with "with"
@@ -1246,14 +1259,14 @@ public sealed class SettingsForm : Form
             {
                 MessageBox.Show(this, "The selected image file no longer exists.", "WinTaskStat",
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                return false;
             }
             try { s = s with { ImageGif = s.ImageGif with { FilePath = _service.ImportImage(s.ImageGif.FilePath) } }; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 MessageBox.Show(this, $"Could not copy the image:\n{ex.Message}", "WinTaskStat",
                                 MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                return false;
             }
         }
 
@@ -1262,7 +1275,7 @@ public sealed class SettingsForm : Form
         {
             MessageBox.Show(this, $"Could not save settings:\n{ex.Message}", "WinTaskStat",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            return false;
         }
 
         // Stay open: the saved state becomes the baseline that Cancel/close falls back to.
@@ -1270,5 +1283,7 @@ public sealed class SettingsForm : Form
         _cancelButton.Text = "Close";
         _savedLabel.Visible = true;
         _savedTimer.Stop(); _savedTimer.Start();
+        _baseline = Snapshot();
+        return true;
     }
 }
