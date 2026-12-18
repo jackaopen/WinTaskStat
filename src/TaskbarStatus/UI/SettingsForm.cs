@@ -128,6 +128,7 @@ public sealed class SettingsForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
 
         Text = "WinTaskStat Settings";
+        try { Icon = new System.Drawing.Icon(Path.Combine(AppContext.BaseDirectory, "Assets", "WTS.ico")); } catch { }
         Font = new Font("Segoe UI", 9f);
         ForeColor = TextNormal;
         BackColor = PageBack;
