@@ -44,7 +44,15 @@ public sealed class LavaLampRenderer : IDisposable
     // one color change per blob, as positions on the color bar
     private readonly (double From, double To, double Start, double Seconds)[] _changes = new (double, double, double, double)[BlobCount];
     private readonly Random _random = new();
+    private bool _beatReady;
     private double _clock;
+
+    // Beat mode: each blob has a position on the color bar, a direction and its own starting momentum.
+    private readonly double[] _beatPos = new double[BlobCount];
+    private readonly double[] _beatDir = new double[BlobCount];
+    private readonly double[] _beatMomentum = new double[BlobCount];
+    private double _frameDt, _frameBeat;
+    private bool _frameHasMusic;
 
     // Smoothed values so 1 Hz sensor updates never make the lamp jump.
     private double _speed = 0.5, _turb = 0.5, _size = 1;
@@ -94,6 +102,16 @@ public sealed class LavaLampRenderer : IDisposable
         _style = style;
     }
 
+    private void InitBeatState()
+    {
+        for (int i = 0; i < BlobCount; i++)
+        {
+            _beatPos[i] = _random.NextDouble();
+            _beatDir[i] = _random.Next(2) == 0 ? -1 : 1;
+            _beatMomentum[i] = 0.4 + 1.2 * _random.NextDouble();   // different starting momentum per blob
+        }
+    }
+
     public void Dispose()
     {
         if (_canvas == null) return;
@@ -128,6 +146,7 @@ public sealed class LavaLampRenderer : IDisposable
         _time += dt * _speed;
 
         _clock += dt;
+        _frameDt = dt; _frameBeat = beat; _frameHasMusic = music is not null;
         var bar = ColorBar;
         var variation = Variation;
         double? reading = Reading(bar.Source, music);
@@ -192,6 +211,8 @@ public sealed class LavaLampRenderer : IDisposable
 
     private Color Shade(LavaColorBar bar, LavaColorVariation variation, double? reading, int blobIndex)
     {
+        if (variation.Motion != LavaColorMotion.Reading)
+            return bar.At(Math.Clamp(Spread(variation, MotionPosition(variation, blobIndex), blobIndex), 0, 1));
         if (reading is null) return Color.FromArgb(255, 0x8F, 0xA3, 0xB8); // neutral: sensor unavailable
         double target = bar.PositionOf(reading.Value);
 
@@ -203,8 +224,32 @@ public sealed class LavaLampRenderer : IDisposable
         if (change.Seconds <= 0 || (moved > 0.02 && (progress >= 1 || moved > 0.25)))
             change = (current, target, _clock, variation.DrawSeconds(_random));
 
+        return bar.At(Math.Clamp(Spread(variation, current, blobIndex), 0, 1));
+    }
+
+    /// <summary>Blob-to-blob difference: big blobs sit further right on the bar, small ones further left.</summary>
+    private static double Spread(LavaColorVariation variation, double current, int blobIndex)
+    {
         double size = ((blobIndex * 5) % 4) / 3.0; // matches the radius: 0 smallest .. 1 largest
-        double position = current * (1 - variation.SizeSpread) + size * variation.SizeSpread + (blobIndex % 3 - 1) * 0.04;
-        return bar.At(Math.Clamp(position, 0, 1));
+        return current * (1 - variation.SizeSpread) + size * variation.SizeSpread + (blobIndex % 3 - 1) * 0.04;
+    }
+
+    /// <summary>Position (0..1) on the color bar for the Wave and Beat modes; ignores the sensor.</summary>
+    private double MotionPosition(LavaColorVariation variation, int i)
+    {
+        if (variation.Motion == LavaColorMotion.Beat && _frameHasMusic)
+        {
+            if (!_beatReady) { InitBeatState(); _beatReady = true; }
+            // The louder the beat, the bigger the push; at either end of the bar the direction flips.
+            double push = _beatDir[i] * _beatMomentum[i] * variation.BeatStep * _frameBeat * _frameDt * 10;
+            double p = _beatPos[i] + push;
+            if (p >= 1) { p = 1; _beatDir[i] = -1; }
+            else if (p <= 0) { p = 0; _beatDir[i] = 1; }
+            _beatPos[i] = p;
+            return p;
+        }
+        // Wave (and Beat while nothing is playing): a steady sine sweep over the whole bar.
+        double period = Math.Max(variation.WavePeriodSeconds, 0.5);
+        return 0.5 + 0.5 * Math.Sin(2 * Math.PI * _clock / period + i * 0.35);
     }
 }

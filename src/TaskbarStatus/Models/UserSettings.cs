@@ -38,6 +38,9 @@ public record UserSettings
     public double LavaChangeMeanSeconds { get; init; } = 0.5;
     public double LavaChangeAlpha { get; init; } = 1.25;
     public double LavaChangeBeta { get; init; } = 1.5;
+    public LavaColorMotion LavaColorMotion { get; init; } = LavaColorMotion.Wave;
+    public double LavaWavePeriodSeconds { get; init; } = 20;
+    public double LavaBeatStep { get; init; } = 0.05;
     public double LavaBubbleScale { get; init; } = 1.0;
     public bool LavaFollowMusic { get; init; } = true;
 
@@ -57,6 +60,9 @@ public record LavaLampSettings(MotionSource MotionSource, bool UseRamForBlobSize
 public record LavaColorStop(
     [property: JsonPropertyName("pos")] double Position,
     [property: JsonPropertyName("color")] string Color);
+
+/// <summary>Reading: color follows a sensor. Wave: periodic sine sweep. Beat: music pushes the color back and forth.</summary>
+public enum LavaColorMotion { Reading, Wave, Beat }
 
 public enum RightModule { RamVram, Smtc, LavaLamp, ImageGif }
 public enum ThemeStyle { Win11, Win10 }

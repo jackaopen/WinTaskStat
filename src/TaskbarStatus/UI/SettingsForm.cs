@@ -84,6 +84,9 @@ public sealed class SettingsForm : Form
     private Button _saveButton = null!;
 
     private Button _btnStartup = null!;
+    private DarkCombo _cboColorMotion = null!;
+    private NumericUpDown _numWavePeriod = null!, _numBeatStep = null!;
+    private readonly List<Control> _readingRows = new(), _waveRows = new(), _beatRows = new();
     private DistributionPlot _plot = null!;
 
     /// <summary>Set by the app; invoked when the user confirms "Restart app".</summary>
@@ -228,6 +231,15 @@ public sealed class SettingsForm : Form
         NewPage("Lava lamp");
         PageHint("These apply when the right frame is Live lava lamp or Now playing.");
         Section("Color");
+        _cboColorMotion = Combo(("Follow a reading", LavaColorMotion.Reading),
+                           ("Wave (steady cycle)", LavaColorMotion.Wave),
+                           ("Beat (music pushes)", LavaColorMotion.Beat));
+        _cboColorMotion.SelectedIndexChanged += (_, _) => UpdateEnabledState();
+        _lavaControls.Add(Row("Color changes by:", _cboColorMotion));
+        _numWavePeriod = NumD(2, 120, 1, 0, 70);
+        _waveRows.Add(Row("Wave period (s):", Flow(_numWavePeriod, Hint("one full sweep (Beat uses it when silent)"))));
+        _numBeatStep = NumD(0.01m, 0.3m, 0.01m, 2, 70);
+        _beatRows.Add(Row("Beat push:", Flow(_numBeatStep, Hint("bigger = colors travel faster per beat"))));
         _cboColorSrc = Combo(("Max temperature", LavaColorSource.MaxTemp),
                              ("CPU temperature", LavaColorSource.CpuTemp),
                              ("GPU temperature", LavaColorSource.GpuTemp),
@@ -236,10 +248,10 @@ public sealed class SettingsForm : Form
                              ("RAM usage", LavaColorSource.RamUsage),
                              ("Volume", LavaColorSource.Volume));
         _cboColorSrc.SelectedIndexChanged += (_, _) => OnColorSourceChanged();
-        _lavaControls.Add(Row("Color follows:", _cboColorSrc));
+        _readingRows.Add(Row("Color follows:", _cboColorSrc));
         _numColorMin = NumD(-20, 150, 1, 0, 70); _numColorMax = NumD(-20, 150, 1, 0, 70);
         _lblUnit = Hint("°C");
-        _lavaControls.Add(Row("Range:", Flow(Caption("Min"), _numColorMin, Caption("Max"), _numColorMax, _lblUnit)));
+        _readingRows.Add(Row("Range:", Flow(Caption("Min"), _numColorMin, Caption("Max"), _numColorMax, _lblUnit)));
         _gradient = new GradientBar();
         var removeStop = SmallButton("Remove stop", (_, _) => _gradient.RemoveSelected());
         var pickStop = SmallButton("Stop color…", (_, _) => _gradient.ChooseSelectedColor());
@@ -257,16 +269,16 @@ public sealed class SettingsForm : Form
         (_trkSpread, var lblSpread) = Slider(0, 100, 200, v => $"{v}%");
         _lavaControls.Add(Row("Blob difference:", Flow(_trkSpread, lblSpread)));
         _numChangeMean = NumD(0.2m, 5m, 0.1m, 1, 70);
-        _lavaControls.Add(Row("Change time (s):", Flow(_numChangeMean, Hint("mean per blob, 0.2 – 5"))));
+        _readingRows.Add(Row("Change time (s):", Flow(_numChangeMean, Hint("mean per blob, 0.2 – 5"))));
         _numAlpha = NumD(0.05m, 5m, 0.05m, 2, 70); _numBeta = NumD(0.5m, 5m, 0.1m, 1, 70);
-        _lavaControls.Add(Row("Spread / shape:", Flow(Caption("α"), _numAlpha, Caption("β"), _numBeta)));
+        _readingRows.Add(Row("Spread / shape:", Flow(Caption("α"), _numAlpha, Caption("β"), _numBeta)));
         _plot = new DistributionPlot { Margin = new Padding(0, 4, 0, 4) };
         void RefreshPlot() => _plot.SetParams((double)_numChangeMean.Value, (double)_numAlpha.Value, (double)_numBeta.Value);
         _numChangeMean.ValueChanged += (_, _) => RefreshPlot();
         _numAlpha.ValueChanged += (_, _) => RefreshPlot();
         _numBeta.ValueChanged += (_, _) => RefreshPlot();
         RefreshPlot();
-        _lavaControls.Add(Row("Time spread:", _plot));
+        _readingRows.Add(Row("Time spread:", _plot));
 
         Section("Motion & size");
         _cboMotion = Combo(("CPU usage", MotionSource.CpuUsage), ("GPU usage", MotionSource.GpuUsage));
@@ -529,7 +541,7 @@ public sealed class SettingsForm : Form
 
     private Button SmallButton(string text, EventHandler onClick)
     {
-        var b = new LockableButton { Text = text, AutoSize = true, Height = 26, Margin = new Padding(0, 1, 8, 1) };
+        var b = new LockableButton { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(80, 28), Margin = new Padding(0, 1, 8, 1) };
         StyleButton(b);
         b.Click += onClick;
         return b;
@@ -1046,7 +1058,7 @@ public sealed class SettingsForm : Form
             FlatStyle = FlatStyle.Flat;
             UseVisualStyleBackColor = false;
             FlatAppearance.BorderColor = Color.FromArgb(150, 150, 155);
-            Width = 90; Height = 26;
+            AutoSize = false; Width = 80; Height = 28;
             Margin = new Padding(0, 1, 8, 1);
             Sync();
         }
@@ -1163,6 +1175,9 @@ public sealed class SettingsForm : Form
         _numColorMin.Value = Clamp(_numColorMin, s.LavaColorMin);
         _numColorMax.Value = Clamp(_numColorMax, s.LavaColorMax);
         _gradient.SetStops(s.LavaColorStops.Select(x => (x.Position, ParseColor(x.Color))));
+        Select(_cboColorMotion, s.LavaColorMotion);
+        _numWavePeriod.Value = Clamp(_numWavePeriod, s.LavaWavePeriodSeconds);
+        _numBeatStep.Value = Clamp(_numBeatStep, s.LavaBeatStep);
         _trkSpread.Value = Math.Clamp((int)Math.Round(s.LavaSizeSpread * 100), _trkSpread.Minimum, _trkSpread.Maximum);
         _numChangeMean.Value = Clamp(_numChangeMean, s.LavaChangeMeanSeconds);
         _numAlpha.Value = Clamp(_numAlpha, s.LavaChangeAlpha);
@@ -1208,6 +1223,9 @@ public sealed class SettingsForm : Form
         LavaColorMin = (double)_numColorMin.Value,
         LavaColorMax = (double)_numColorMax.Value,
         LavaColorStops = _gradient.GetStops().Select(x => new LavaColorStop(x.Pos, x.Hex)).ToList(),
+        LavaColorMotion = Selected<LavaColorMotion>(_cboColorMotion),
+        LavaWavePeriodSeconds = (double)_numWavePeriod.Value,
+        LavaBeatStep = (double)_numBeatStep.Value,
         LavaSizeSpread = _trkSpread.Value / 100.0,
         LavaChangeMeanSeconds = (double)_numChangeMean.Value,
         LavaChangeAlpha = (double)_numAlpha.Value,
@@ -1233,7 +1251,12 @@ public sealed class SettingsForm : Form
     private void UpdateEnabledState()
     {
         var module = Selected<RightModule>(_cboModule);
-        foreach (var c in _lavaControls) c.Enabled = module is RightModule.LavaLamp or RightModule.Smtc;
+        bool lavaOn = module is RightModule.LavaLamp or RightModule.Smtc;
+        var motion = Selected<LavaColorMotion>(_cboColorMotion);
+        foreach (var c in _lavaControls) c.Enabled = lavaOn;
+        foreach (var c in _readingRows) c.Enabled = lavaOn && motion == LavaColorMotion.Reading;
+        foreach (var c in _waveRows) c.Enabled = lavaOn && motion != LavaColorMotion.Reading;
+        foreach (var c in _beatRows) c.Enabled = lavaOn && motion == LavaColorMotion.Beat;
         foreach (var c in _mediaControls) c.Enabled = module == RightModule.Smtc;
         foreach (var c in _imageControls) c.Enabled = module == RightModule.ImageGif;
     }
@@ -1243,7 +1266,7 @@ public sealed class SettingsForm : Form
 
     private bool TrySave()
     {
-        if (_numColorMin.Value >= _numColorMax.Value)
+        if (Selected<LavaColorMotion>(_cboColorMotion) == LavaColorMotion.Reading && _numColorMin.Value >= _numColorMax.Value)
         {
             SelectPage(_pages.Count > 2 ? 2 : 0);
             MessageBox.Show(this, "The color range's minimum must be smaller than its maximum.", "WinTaskStat",
