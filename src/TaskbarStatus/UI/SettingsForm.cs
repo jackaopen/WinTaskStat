@@ -21,6 +21,9 @@ public sealed class SettingsForm : Form
     private const int DWMSBT_MAINWINDOW = 2;        // Mica
     private const int DWMWCP_ROUND = 2;
 
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string? subApp, string? subIdList);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
@@ -79,6 +82,15 @@ public sealed class SettingsForm : Form
     private Label _lblImage = null!;
     private DarkCombo _cboFit = null!;
     private Button _saveButton = null!;
+
+    private Button _btnStartup = null!;
+
+    /// <summary>Set by the app; invoked when the user confirms "Restart app".</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden), Browsable(false)]
+    public Action? RestartRequested { get; init; }
+
+    private void UpdateStartupButton() =>
+        _btnStartup.Text = _chkStartup.Checked ? "Auto-start: On" : "Auto-start: Off";
 
     public SettingsForm(SettingsService service)
     {
@@ -151,7 +163,19 @@ public sealed class SettingsForm : Form
         _numRefresh = Num(250, 5000, 250, 90);
         Row("Refresh (ms):", Flow(_numRefresh, Hint("250 – 5000")));
         _chkStartup = Check("Start with Windows");
-        Row("Startup:", _chkStartup);
+        _btnStartup = SmallButton("", (_, _) =>
+        {
+            _chkStartup.Checked = !_chkStartup.Checked;
+            SettingsService.ApplyStartup(_chkStartup.Checked);   // takes effect now, not only on Save
+            UpdateStartupButton();
+        });
+        Row("Auto-start:", Flow(_btnStartup, Hint("Click to toggle")));
+        Row("Restart:", Flow(SmallButton("Restart app", (_, _) =>
+        {
+            if (RestartRequested is null) return;
+            if (MessageBox.Show(this, "Restart WinTaskStat now?", "Restart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+                RestartRequested();
+        }), Hint("Relaunches the taskbar")));
 
         // — Hardware —
         NewPage("Hardware");
@@ -434,10 +458,13 @@ public sealed class SettingsForm : Form
         var n = new NumericUpDown
         {
             Minimum = min, Maximum = max, Increment = step, DecimalPlaces = decimals, Width = width,
-            BackColor = InputBack, ForeColor = TextNormal, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 3, 12, 3)
+            BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 3, 12, 3)
+        };   // colors come from the dark color mode set by the app
+        n.HandleCreated += (_, _) =>
+        {
+            SetWindowTheme(n.Controls[1].Handle, "DarkMode_CFD", null);        // text box
+            SetWindowTheme(n.Controls[0].Handle, "DarkMode_Explorer", null);   // spin buttons
         };
-        n.Controls[1].BackColor = InputBack;   // the inner text box ignores the outer colors on some systems
-        n.Controls[1].ForeColor = TextNormal;
         return n;
     }
 
@@ -889,7 +916,8 @@ public sealed class SettingsForm : Form
         Select(_cboTheme, s.ThemeStyle);
         Select(_cboGraph, s.GraphStyle);
         _numRefresh.Value = Math.Clamp(s.RefreshMs, (int)_numRefresh.Minimum, (int)_numRefresh.Maximum);
-        _chkStartup.Checked = s.StartWithWindows;
+        _chkStartup.Checked = s.StartWithWindows || SettingsService.IsStartupEnabled();
+        UpdateStartupButton();
 
         _chkCpuUsage.Checked = s.ShowUsage.Cpu;
         _chkGpuUsage.Checked = s.ShowUsage.Gpu;

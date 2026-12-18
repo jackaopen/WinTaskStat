@@ -212,7 +212,21 @@ public sealed class SettingsService
         return dest;
     }
 
-    private static void ApplyStartup(bool enable)
+    /// <summary>True when this app is registered in the current user's Run key.</summary>
+    public static bool IsStartupEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(RunValueName) is string;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    public static void ApplyStartup(bool enable)
     {
         try
         {
