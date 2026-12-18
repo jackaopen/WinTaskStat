@@ -191,7 +191,7 @@ public sealed class SettingsForm : Form
         _numRefresh = Num(250, 5000, 250, 90);
         Row("Refresh (ms):", Flow(_numRefresh, Hint("250 – 5000")));
         _chkStartup = Check("Start with Windows");
-        _btnStartup = SmallButton("", (_, _) =>
+        _btnStartup = SmallButton("Auto-start: Off", (_, _) =>
         {
             _chkStartup.Checked = !_chkStartup.Checked;
             SettingsService.ApplyStartup(_chkStartup.Checked);   // takes effect now, not only on Save
@@ -1256,7 +1256,30 @@ public sealed class SettingsForm : Form
         handle.Enabled = enabled;
     }
 
-    private void UpdateEnabledState()
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>Runs a batch of visibility changes with painting and layout paused, so the page redraws once instead of per row.</summary>
+    private void BatchUpdate(Action change)
+    {
+        const int WM_SETREDRAW = 0x000B;
+        var cards = _content.Controls.Cast<Control>().SelectMany(AllControls).OfType<TableLayoutPanel>().ToList();
+        if (_content.IsHandleCreated) SendMessage(_content.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+        foreach (var c in cards) c.SuspendLayout();
+        try { change(); }
+        finally
+        {
+            foreach (var c in cards) c.ResumeLayout(true);
+            if (_content.IsHandleCreated) SendMessage(_content.Handle, WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
+            _content.Invalidate(true);
+        }
+    }
+
+    private static IEnumerable<Control> AllControls(Control c) => c.Controls.Cast<Control>().SelectMany(AllControls).Prepend(c);
+
+    private void UpdateEnabledState() => BatchUpdate(ApplyEnabledState);
+
+    private void ApplyEnabledState()
     {
         var module = Selected<RightModule>(_cboModule);
         bool lavaOn = module is RightModule.LavaLamp or RightModule.Smtc;
