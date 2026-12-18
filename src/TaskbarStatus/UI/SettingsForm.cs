@@ -84,6 +84,7 @@ public sealed class SettingsForm : Form
     private Button _saveButton = null!;
 
     private Button _btnStartup = null!;
+    private DistributionPlot _plot = null!;
 
     /// <summary>Set by the app; invoked when the user confirms "Restart app".</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden), Browsable(false)]
@@ -235,6 +236,13 @@ public sealed class SettingsForm : Form
         _lavaControls.Add(Row("Change time (s):", Flow(_numChangeMean, Hint("mean per blob, 0.2 – 5"))));
         _numAlpha = NumD(0.05m, 5m, 0.05m, 2, 70); _numBeta = NumD(0.5m, 5m, 0.1m, 1, 70);
         _lavaControls.Add(Row("Spread / shape:", Flow(Caption("α"), _numAlpha, Caption("β"), _numBeta)));
+        _plot = new DistributionPlot { Margin = new Padding(0, 4, 0, 4) };
+        void RefreshPlot() => _plot.SetParams((double)_numChangeMean.Value, (double)_numAlpha.Value, (double)_numBeta.Value);
+        _numChangeMean.ValueChanged += (_, _) => RefreshPlot();
+        _numAlpha.ValueChanged += (_, _) => RefreshPlot();
+        _numBeta.ValueChanged += (_, _) => RefreshPlot();
+        RefreshPlot();
+        _lavaControls.Add(Row("Time spread:", _plot));
 
         Section("Motion & size");
         _cboMotion = Combo(("CPU usage", MotionSource.CpuUsage), ("GPU usage", MotionSource.GpuUsage));
@@ -851,6 +859,90 @@ public sealed class SettingsForm : Form
         p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
         p.CloseFigure();
         return p;
+    }
+
+    /// <summary>
+    /// Live preview of how long a blob's color change takes: the generalized normal curve (mean, α = width, β = shape)
+    /// with the part below the 0.2 s minimum greyed out (those draws are repeated, so the real mean shifts right).
+    /// </summary>
+    private sealed class DistributionPlot : Control
+    {
+        private const double Shortest = 0.2;
+        private double _mean = 0.5, _alpha = 1.25, _beta = 1.5;
+
+        public DistributionPlot()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Size = new Size(360, 96);
+            BackColor = CardBack;
+            Tag = "plot";
+        }
+
+        public void SetParams(double mean, double alpha, double beta)
+        {
+            _mean = mean; _alpha = Math.Max(alpha, 0.01); _beta = Math.Max(beta, 0.1);
+            Invalidate();
+        }
+
+        private double Density(double x) => Math.Exp(-Math.Pow(Math.Abs(x - _mean) / _alpha, _beta));
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(CardBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            double xMax = Math.Clamp(_mean + _alpha * Math.Pow(5, 1 / _beta), 1, 20);
+            const int n = 200;
+            var xs = new double[n + 1];
+            var ys = new double[n + 1];
+            double total = 0, weighted = 0, peak = 0;
+            for (int i = 0; i <= n; i++)
+            {
+                xs[i] = xMax * i / n;
+                ys[i] = Density(xs[i]);
+                peak = Math.Max(peak, ys[i]);
+                if (xs[i] >= Shortest) { total += ys[i]; weighted += ys[i] * xs[i]; }
+            }
+            double realMean = total > 0 ? weighted / total : _mean;
+
+            var plot = new RectangleF(30, 8, Width - 40, Height - 30);
+            float X(double v) => plot.Left + (float)(v / xMax) * plot.Width;
+            float Y(double d) => plot.Bottom - (float)(d / (peak <= 0 ? 1 : peak)) * plot.Height * 0.92f;
+
+            using var axis = new Pen(Color.FromArgb(80, 80, 84));
+            g.DrawLine(axis, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
+
+            double step = xMax <= 4 ? 0.5 : xMax <= 8 ? 1 : xMax <= 12 ? 2 : 5;
+            for (double t = 0; t <= xMax + 1e-9; t += step)
+            {
+                g.DrawLine(axis, X(t), plot.Bottom, X(t), plot.Bottom + 3);
+                TextRenderer.DrawText(g, t.ToString(step < 1 ? "0.0" : "0"), Font, new Rectangle((int)X(t) - 14, (int)plot.Bottom + 3, 28, 16),
+                    TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+
+            // Area and line, grey before the minimum, accent after it.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var pts = new List<PointF>();
+                for (int i = 0; i <= n; i++)
+                {
+                    bool keep = pass == 0 ? xs[i] <= Shortest : xs[i] >= Shortest;
+                    if (keep) pts.Add(new PointF(X(xs[i]), Y(ys[i])));
+                }
+                if (pts.Count < 2) continue;
+                var area = new List<PointF>(pts) { new PointF(pts[^1].X, plot.Bottom), new PointF(pts[0].X, plot.Bottom) };
+                using var fill = new SolidBrush(pass == 0 ? Color.FromArgb(60, 140, 140, 145) : Color.FromArgb(70, Accent));
+                using var line = new Pen(pass == 0 ? Color.FromArgb(150, 150, 155) : Accent, 2f);
+                g.FillPolygon(fill, area.ToArray());
+                g.DrawLines(line, pts.ToArray());
+            }
+
+            using var meanPen = new Pen(Color.FromArgb(200, 255, 255, 255), 1f) { DashStyle = DashStyle.Dash };
+            g.DrawLine(meanPen, X(realMean), plot.Top, X(realMean), plot.Bottom);
+            TextRenderer.DrawText(g, $"avg {realMean:0.00} s", Font, new Rectangle((int)plot.Right - 110, 0, 110, 16), TextNormal,
+                TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
     }
 
     /// <summary>Card with rounded corners and a hairline border (anti-aliased, unlike a clipping Region).</summary>
