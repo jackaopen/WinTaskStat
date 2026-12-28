@@ -38,6 +38,12 @@ public sealed class LavaLampRenderer : IDisposable
     private CanvasRenderTarget? _blobs;
     private Size _blobsSize;
 
+    // Effect graph and clip are built once and reused every frame (they used to be rebuilt and never disposed, 30x a second).
+    private GaussianBlurEffect? _blur, _glow;
+    private LinearTransferEffect? _threshold;
+    private Microsoft.Graphics.Canvas.Geometry.CanvasGeometry? _clip;
+    private (double W, double H, float Radius, object? Device) _clipKey;
+
     private LavaFrameInput _target;
     private LavaStyle _style = LavaStyle.Soft;
 
@@ -121,6 +127,8 @@ public sealed class LavaLampRenderer : IDisposable
         _canvas = null;
         _blobs?.Dispose();
         _blobs = null;
+        _glow?.Dispose(); _threshold?.Dispose(); _blur?.Dispose(); _clip?.Dispose();
+        _glow = null; _threshold = null; _blur = null; _clip = null;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -156,6 +164,7 @@ public sealed class LavaLampRenderer : IDisposable
             _blobs?.Dispose();
             _blobs = new CanvasRenderTarget(sender, (float)w, (float)h, 96, Windows.Graphics.DirectX.DirectXPixelFormat.R16G16B16A16Float, CanvasAlphaMode.Premultiplied); // float: 8-bit blur banding turns edges white
             _blobsSize = new Size(w, h);
+            if (_blur != null) _blur.Source = _blobs; // effect keeps pointing at the live target
         }
 
         // 1) blobs, each in a slightly different shade of the current color
@@ -173,26 +182,36 @@ public sealed class LavaLampRenderer : IDisposable
 
         // 2) blur, then push alpha through a steep ramp = metaball surface
         bool soft = _style == LavaStyle.Soft;
-        var blur = new GaussianBlurEffect { Source = _blobs, BlurAmount = (float)(h * 0.16), BorderMode = EffectBorderMode.Soft };
-        // LinearTransferEffect un/re-premultiplies internally, so it can take the blur directly.
-        var thresholded = new LinearTransferEffect
+        float blurAmount = (float)(h * 0.16), glowAmount = (float)(h * 0.12);
+        float slope = soft ? 10f : 40f, offset = soft ? -4f : -19f;
+        if (_blur == null)
         {
-            Source = blur,
-            AlphaSlope = soft ? 10f : 40f,
-            AlphaOffset = soft ? -4f : -19f,
-            ClampOutput = true,
-        };
+            _blur = new GaussianBlurEffect { Source = _blobs, BlurAmount = blurAmount, BorderMode = EffectBorderMode.Soft };
+            // LinearTransferEffect un/re-premultiplies internally, so it can take the blur directly.
+            _threshold = new LinearTransferEffect { Source = _blur, AlphaSlope = slope, AlphaOffset = offset, ClampOutput = true };
+            // outer glow: a wider blur of the same shape, drawn underneath (Soft only)
+            _glow = new GaussianBlurEffect { Source = _threshold, BlurAmount = glowAmount };
+        }
+        else
+        {
+            if (_blur.BlurAmount != blurAmount) _blur.BlurAmount = blurAmount;
+            if (_threshold!.AlphaSlope != slope) _threshold.AlphaSlope = slope;
+            if (_threshold.AlphaOffset != offset) _threshold.AlphaOffset = offset;
+            if (_glow!.BlurAmount != glowAmount) _glow.BlurAmount = glowAmount;
+        }
 
         var ds = args.DrawingSession;
         ds.Clear(Backdrop);
-        using var clip = Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreateRoundedRectangle(ds, 0, 0, (float)w, (float)h, CornerRadius, CornerRadius);
-        using var layer = ds.CreateLayer(1f, clip);
-        if (soft)
+        var clipKey = (w, h, CornerRadius, (object?)sender.Device);
+        if (_clip == null || _clipKey != clipKey)
         {
-            // outer glow: a wider blur of the same shape, drawn underneath
-            ds.DrawImage(new GaussianBlurEffect { Source = thresholded, BlurAmount = (float)(h * 0.12) }, 0, 0, new Rect(0, 0, w, h), 0.4f);
+            _clip?.Dispose();
+            _clip = Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreateRoundedRectangle(ds, 0, 0, (float)w, (float)h, CornerRadius, CornerRadius);
+            _clipKey = clipKey;
         }
-        ds.DrawImage(thresholded);
+        using var layer = ds.CreateLayer(1f, _clip);
+        if (soft) ds.DrawImage(_glow, 0, 0, new Rect(0, 0, w, h), 0.4f);
+        ds.DrawImage(_threshold);
     }
 
     // ------------------------------------------------------------------ color
