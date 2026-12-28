@@ -71,7 +71,9 @@ public sealed class SettingsForm : Form
     private RoundedNumericUpDown _numWarnCpu = null!, _numWarnGpu = null!;
 
     // Lava lamp
-    private RoundedComboBox _cboColorSrc = null!;
+    private RoundedComboBox _cboColorSrc = null!, _cboColorMotion = null!;
+    private RoundedNumericUpDown _numWavePeriod = null!, _numBeatStep = null!;
+    private readonly List<Control> _readingRows = [], _waveRows = [], _beatRows = [];
     private RoundedNumericUpDown _numColorMin = null!, _numColorMax = null!;
     private Label _lblColorUnit = null!;
     private ColorBarEditor _colorBar = null!;
@@ -93,6 +95,10 @@ public sealed class SettingsForm : Form
     private RoundedNumericUpDown _numScrollSpeed = null!, _numScrollPause = null!;
     private Label _lblImage = null!;
     private RoundedComboBox _cboFit = null!;
+
+    /// <summary>Set by the app; invoked when the user confirms "Restart app".</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden), Browsable(false)]
+    public Action? RestartRequested { get; init; }
 
     public SettingsForm(SettingsService service)
     {
@@ -255,6 +261,14 @@ public sealed class SettingsForm : Form
         _chkStartup = Check("Start with Windows");
         Row("Startup:", _chkStartup);
 
+        var restart = FlatButton("Restart app", (_, _) =>
+        {
+            if (RestartRequested is null) return;
+            if (MessageBox.Show(this, "Restart WinTaskStat now?", "Restart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+                RestartRequested();
+        }, width: 118);
+        Row("Restart:", Flow(restart, Hint("Relaunches the taskbar")));
+
         return scroll;
     }
 
@@ -300,6 +314,18 @@ public sealed class SettingsForm : Form
         var (scroll, stack) = CreatePage("Lava lamp", "These apply when the right frame is Live lava lamp or Now playing.");
 
         AddCard(stack, "COLOR");
+        _cboColorMotion = Combo(
+            ("Follow a reading", LavaColorMotion.Reading),
+            ("Wave (steady cycle)", LavaColorMotion.Wave),
+            ("Beat (music pushes)", LavaColorMotion.Beat));
+        Row("Color changes by:", _cboColorMotion);
+        _cboColorMotion.SelectedIndexChanged += (_, _) => UpdateMotionRows();
+
+        _numWavePeriod = DecimalNum(2, 120, 1, 0, 74);
+        _waveRows.AddRange(Row("Wave period (s):", Flow(_numWavePeriod, Hint("one full sweep"))));
+        _numBeatStep = DecimalNum(0.01m, 0.3m, 0.01m, 2, 74);
+        _beatRows.AddRange(Row("Beat push:", Flow(_numBeatStep, Hint("bigger = faster per beat"))));
+
         _cboColorSrc = Combo(
             ("Max temperature", LavaColorSource.MaxTemp),
             ("CPU temperature", LavaColorSource.CpuTemp),
@@ -308,12 +334,12 @@ public sealed class SettingsForm : Form
             ("GPU usage", LavaColorSource.GpuUsage),
             ("RAM usage", LavaColorSource.RamUsage),
             ("Volume", LavaColorSource.Volume));
-        Row("Color changes by:", _cboColorSrc);
+        _readingRows.AddRange(Row("Color follows:", _cboColorSrc));
 
         _numColorMin = DecimalNum(-20, 150, 1, 0, 74);
         _numColorMax = DecimalNum(-20, 150, 1, 0, 74);
         _lblColorUnit = Hint("°C");
-        Row("Range:", Flow(Caption("Min"), _numColorMin, Caption("Max"), _numColorMax, _lblColorUnit));
+        _readingRows.AddRange(Row("Range:", Flow(Caption("Min"), _numColorMin, Caption("Max"), _numColorMax, _lblColorUnit)));
 
         // Interactive color bar + stop action buttons + helper text
         _colorBar = new ColorBarEditor { Dock = DockStyle.Top, Height = 38, Margin = new Padding(0, 2, 0, 6) };
@@ -449,6 +475,7 @@ public sealed class SettingsForm : Form
         var lblTitle = new Label
         {
             Text = title,
+            UseMnemonic = false,
             AutoSize = true,
             Font = _fontTitle,
             ForeColor = TextPrimary,
@@ -459,6 +486,7 @@ public sealed class SettingsForm : Form
         var lblSub = new Label
         {
             Text = subtitle,
+            UseMnemonic = false,
             AutoSize = true,
             ForeColor = TextMuted,
             BackColor = ContentBack,
@@ -497,6 +525,7 @@ public sealed class SettingsForm : Form
         var hdr = new Label
         {
             Text = sectionHeader,
+            UseMnemonic = false,
             AutoSize = true,
             Font = _fontSection,
             ForeColor = Accent,
@@ -511,21 +540,37 @@ public sealed class SettingsForm : Form
         _currentCardGrid = grid;
     }
 
-    private void Row(string label, Control control, bool fillWidth = false)
+    private void UpdateMotionRows()
+    {
+        var motion = Selected<LavaColorMotion>(_cboColorMotion);
+        var grid = _cboColorMotion.Parent!;
+        grid.SuspendLayout();
+        foreach (var c in _readingRows) c.Visible = motion == LavaColorMotion.Reading;
+        foreach (var c in _waveRows) c.Visible = motion == LavaColorMotion.Wave;
+        foreach (var c in _beatRows) c.Visible = motion == LavaColorMotion.Beat;
+        grid.ResumeLayout(true);
+    }
+
+    /// <summary>Returns the label and the control, so a row can be hidden.</summary>
+    private Control[] Row(string label, Control control, bool fillWidth = false)
     {
         var l = new Label
         {
             Text = label,
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = TextPrimary,
             BackColor = CardBack,
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 7, 10, 7)
         };
         control.Margin = new Padding(0, 4, 0, 4);
+        // While the form is DPI-scaled the table is briefly narrow and would squash a fixed-size control to 1 px.
+        if (!fillWidth && !control.AutoSize) control.MinimumSize = control.Size;
         control.Anchor = fillWidth ? (AnchorStyles.Left | AnchorStyles.Right) : AnchorStyles.Left;
         _currentCardGrid.Controls.Add(l);
         _currentCardGrid.Controls.Add(control);
+        return [l, control];
     }
 
     private static FlowLayoutPanel Flow(params Control[] children)
@@ -556,6 +601,7 @@ public sealed class SettingsForm : Form
     {
         Text = text,
         AutoSize = true,
+        UseMnemonic = false,
         Font = _fontSmall,
         ForeColor = TextMuted,
         BackColor = CardBack,
@@ -670,6 +716,9 @@ public sealed class SettingsForm : Form
         _numWarnGpu.ValueChanged += save;
 
         // Lava lamp
+        _cboColorMotion.SelectedIndexChanged += save;
+        _numWavePeriod.ValueChanged += save;
+        _numBeatStep.ValueChanged += save;
         _cboColorSrc.SelectedIndexChanged += (_, _) =>
         {
             if (_loading) return;
@@ -845,6 +894,10 @@ public sealed class SettingsForm : Form
             _numWarnGpu.Value = ClampDec(s.WarningTempC.Gpu, _numWarnGpu);
 
             // Lava lamp
+            Select(_cboColorMotion, s.LavaColorMotion);
+            UpdateMotionRows();
+            _numWavePeriod.Value = ClampDec((decimal)s.LavaWavePeriodSeconds, _numWavePeriod);
+            _numBeatStep.Value = ClampDec((decimal)s.LavaBeatStep, _numBeatStep);
             Select(_cboColorSrc, s.LavaColorSource);
             UpdateColorRangeBounds(clampCurrentValues: false);
             _numColorMin.Value = ClampDec((decimal)s.LavaColorMin, _numColorMin);
@@ -908,6 +961,9 @@ public sealed class SettingsForm : Form
             UseRamForBlobSize: _chkRamSize.Checked,
             Intensity: _trkIntensity.Value / 100.0,
             Fps: (int)_numFps.Value),
+        LavaColorMotion = Selected<LavaColorMotion>(_cboColorMotion),
+        LavaWavePeriodSeconds = (double)_numWavePeriod.Value,
+        LavaBeatStep = (double)_numBeatStep.Value,
         LavaColorSource = Selected<LavaColorSource>(_cboColorSrc),
         LavaColorMin = (double)_numColorMin.Value,
         LavaColorMax = (double)_numColorMax.Value,
@@ -1335,7 +1391,7 @@ public sealed class SettingsForm : Form
                 Font,
                 new Rectangle(padL, 0, Math.Max(0, Width - padL - arrowArea), Height),
                 Enabled ? TextPrimary : TextDisabled,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
 
             // Chevron arrow on the right
             float cx = Width - arrowArea / 2f;
@@ -1453,7 +1509,7 @@ public sealed class SettingsForm : Form
                         Font,
                         new Rectangle(textInset, y, Math.Max(0, Width - textInset - _pad - 4), _itemHeight),
                         TextPrimary,
-                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                        TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
                 }
             }
         }
@@ -1759,7 +1815,7 @@ public sealed class SettingsForm : Form
                 ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.ResizeRedraw,
                 true);
-            AutoSize = false;
+            AutoSize = true;
             Cursor = Cursors.Hand;
             ForeColor = TextPrimary;
             BackColor = CardBack;
@@ -1783,7 +1839,7 @@ public sealed class SettingsForm : Form
             float scale = DpiScale;
             int box = (int)Math.Round(18f * scale);
             int gap = (int)Math.Round(8f * scale);
-            var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             int width = box + gap + textSize.Width + (int)Math.Round(6f * scale);
             int height = Math.Max(box + (int)Math.Round(4f * scale), textSize.Height + (int)Math.Round(4f * scale));
             return new Size(width, height);
@@ -1842,7 +1898,7 @@ public sealed class SettingsForm : Form
                 Font,
                 new Rectangle(textX, 0, Math.Max(0, Width - textX), Height),
                 Enabled ? ForeColor : TextDisabled,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
     }
 
@@ -1900,7 +1956,7 @@ public sealed class SettingsForm : Form
             int textX = (int)Math.Round(16f * scale);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(textX, 0, Math.Max(0, Width - textX - 4), Height),
                 _selected ? TextPrimary : Color.FromArgb(220, 220, 226),
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         }
     }
 

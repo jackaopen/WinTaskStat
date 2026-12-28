@@ -19,6 +19,13 @@ public sealed class TrayService
         _onSettings = onSettings;
     }
 
+    private Action? _onRestart;
+
+    public void ApplyonRestart(Action onRestart)
+    {
+        _onRestart = onRestart;
+    }
+
     public void ApplyonExit(Action onExit)
     {
         _onExit = onExit;
@@ -45,6 +52,12 @@ public sealed class TrayService
         };
 
         menu.Items.Add("Settings", null, (_, _) => _onSettings());
+        menu.Items.Add("Restart", null, (_, _) =>
+            {
+                tray.Visible = false;
+                _onRestart?.Invoke();
+                Application.ExitThread();
+            });
         menu.Items.Add("Exit", null, (_, _) =>
             {
                 tray.Visible = false;

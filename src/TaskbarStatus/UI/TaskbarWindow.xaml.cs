@@ -67,8 +67,6 @@ public sealed partial class TaskbarWindow : Window
         CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
         GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
 
-        mss.MediaUpdateHelper = ShowMedia;
-
         // UI loop: every 1 s, copy hms.Latest onto the screen (cheap, never touches sensors).
         _uiTimer = DispatcherQueue.CreateTimer();
         _uiTimer.Interval = TimeSpan.FromSeconds(1);
@@ -78,8 +76,11 @@ public sealed partial class TaskbarWindow : Window
             ShowMedia(_mss.Latest);
         };
         _uiTimer.Start();
+        // media does not wait for the 1 s tick: a track change or button press shows at once
+        void OnMediaChanged() => DispatcherQueue.TryEnqueue(() => ShowMedia(_mss.Latest));
+        _mss.Changed += OnMediaChanged;
 
-        Closed += (_, _) => { _uiTimer.Stop(); _lava?.Dispose(); _lava = null; _audio.Dispose(); };
+        Closed += (_, _) => { _mss.Changed -= OnMediaChanged; _uiTimer.Stop(); _lava?.Dispose(); _lava = null; _audio.Dispose(); };
         RootGrid.ActualThemeChanged += (_, _) => Refresh();
         ShowModule(_settings.RightFrameModule);
         Refresh();
@@ -179,9 +180,7 @@ public sealed partial class TaskbarWindow : Window
         if (bytes is null) return;
         try
         {
-            var image = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelHeight = 36 };
-            using var stream = new MemoryStream(bytes);
-            await image.SetSourceAsync(stream.AsRandomAccessStream());
+            var image = await CoverImage.LoadSquareAsync(bytes);
             if (ReferenceEquals(bytes, _coverBytes)) // the track may have changed while decoding
                 CoverArt.Background = new ImageBrush { ImageSource = image, Stretch = Stretch.UniformToFill };
         }
@@ -212,11 +211,12 @@ public sealed partial class TaskbarWindow : Window
         _settings = s;
 
         ApplyLavaColors(s);
-        ApplyLavaTuning(new LavaColorVariation(s.LavaSizeSpread, s.LavaChangeMeanSeconds, s.LavaChangeAlpha, s.LavaChangeBeta), s.LavaBubbleScale);
+        ApplyLavaTuning(new LavaColorVariation(s.LavaSizeSpread, s.LavaChangeMeanSeconds, s.LavaChangeAlpha, s.LavaChangeBeta, s.LavaColorMotion, s.LavaWavePeriodSeconds, s.LavaBeatStep), s.LavaBubbleScale);
         if (_lava != null) _lava.FollowMusic = s.LavaFollowMusic;
 
         ShowModule(s.RightFrameModule);          // also re-applies lamp opacity and media options
         ApplyMediaOptions(s);
+        ApplyImage(s);
         ApplyLayout();
         ApplyTheme(s);
     }
@@ -237,6 +237,29 @@ public sealed partial class TaskbarWindow : Window
         if (t.Length == 6 && uint.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out var v))
             return Windows.UI.Color.FromArgb(255, (byte)(v >> 16), (byte)(v >> 8), (byte)v);
         return null;
+    }
+
+    private string? _loadedImagePath;
+
+    /// <summary>Loads the picked image (a GIF animates by itself) and applies Fit/Fill.</summary>
+    private void ApplyImage(UserSettings s)
+    {
+        CustomImage.Stretch = s.ImageGif.FitMode == ImageFitMode.Fill
+            ? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
+            : Microsoft.UI.Xaml.Media.Stretch.Uniform;
+
+        var path = s.ImageGif.FilePath;
+        if (path == _loadedImagePath) return;            // same file: keep the running animation
+        _loadedImagePath = path;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) { CustomImage.Source = null; return; }
+        try
+        {
+            CustomImage.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path)) { AutoPlay = true };
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException or IOException)
+        {
+            CustomImage.Source = null;
+        }
     }
 
     private void ApplyMediaOptions(UserSettings s)
