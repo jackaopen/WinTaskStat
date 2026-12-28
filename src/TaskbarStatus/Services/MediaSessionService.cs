@@ -22,6 +22,7 @@ public sealed class MediaSessionService
     private (string?, string?, string?) _coverTrack;
     private int _coverReadsLeft;
     private byte[]? _cover;
+    public Action<MediaReadings>? MediaUpdateHelper;
 
     public MediaReadings Latest { get; private set; } = new();
 
@@ -104,7 +105,11 @@ public sealed class MediaSessionService
     public async Task PlayPauseAsync() 
     { 
         var session = _manager?.GetCurrentSession();
-        if (session is not null) await session.TryTogglePlayPauseAsync(); 
+        if (session is not null && await session.TryTogglePlayPauseAsync())
+        {
+            Latest.IsPlaying = !Latest.IsPlaying;
+            if(MediaUpdateHelper is not null) MediaUpdateHelper(Latest);
+        }
     }
 
     public async Task NextAsync()

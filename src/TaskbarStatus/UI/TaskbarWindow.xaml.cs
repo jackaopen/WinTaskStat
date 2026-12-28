@@ -66,6 +66,9 @@ public sealed partial class TaskbarWindow : Window
         MediaTitle.SizeChanged += (_, _) => UpdateTitleScroll();
         CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
         GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
+
+        mss.MediaUpdateHelper = ShowMedia;
+
         // UI loop: every 1 s, copy hms.Latest onto the screen (cheap, never touches sensors).
         _uiTimer = DispatcherQueue.CreateTimer();
         _uiTimer.Interval = TimeSpan.FromSeconds(1);
