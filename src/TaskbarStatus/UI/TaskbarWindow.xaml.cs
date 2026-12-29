@@ -217,6 +217,7 @@ public sealed partial class TaskbarWindow : Window
 
         ShowModule(s.RightFrameModule);          // also re-applies lamp opacity and media options
         ApplyMediaOptions(s);
+        ApplyImage(s);
         ApplyLayout();
         ApplyTheme(s);
     }
@@ -237,6 +238,29 @@ public sealed partial class TaskbarWindow : Window
         if (t.Length == 6 && uint.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out var v))
             return Windows.UI.Color.FromArgb(255, (byte)(v >> 16), (byte)(v >> 8), (byte)v);
         return null;
+    }
+
+    private string? _loadedImagePath;
+
+    /// <summary>Loads the picked image (a GIF animates by itself) and applies Fit/Fill.</summary>
+    private void ApplyImage(UserSettings s)
+    {
+        CustomImage.Stretch = s.ImageGif.FitMode == ImageFitMode.Fill
+            ? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
+            : Microsoft.UI.Xaml.Media.Stretch.Uniform;
+
+        var path = s.ImageGif.FilePath;
+        if (path == _loadedImagePath) return;            // same file: keep the running animation
+        _loadedImagePath = path;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) { CustomImage.Source = null; return; }
+        try
+        {
+            CustomImage.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path)) { AutoPlay = true };
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException or IOException)
+        {
+            CustomImage.Source = null;
+        }
     }
 
     private void ApplyMediaOptions(UserSettings s)
