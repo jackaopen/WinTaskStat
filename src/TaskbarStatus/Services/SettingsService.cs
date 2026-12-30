@@ -87,11 +87,9 @@ public sealed class SettingsService
         var s = input ?? d;
 
         // 子設定可能因 JSON 明確指定 null 或欄位缺漏而為 null，逐一回退至預設子物件。
-        var usage = s.ShowUsage ?? d.ShowUsage;
         var temp = s.ShowTemp ?? d.ShowTemp;
         var warn = s.WarningTempC ?? d.WarningTempC;
         var colors = s.Colors ?? d.Colors;
-        var lava = s.LavaLamp ?? d.LavaLamp;
         var image = s.ImageGif ?? d.ImageGif;
 
         // 未定義的顏色來源列舉值改回預設值。
@@ -127,30 +125,17 @@ public sealed class SettingsService
             ThemeStyle = Enum.IsDefined(s.ThemeStyle) ? s.ThemeStyle : d.ThemeStyle,
             // 列舉值若未定義則使用預設圖表樣式。
             GraphStyle = Enum.IsDefined(s.GraphStyle) ? s.GraphStyle : d.GraphStyle,
-            // 使用前面補齊預設值的使用率顯示設定。
-            ShowUsage = usage,
             // 使用前面補齊預設值的溫度顯示設定。
             ShowTemp = temp,
             // CPU、GPU 警告溫度各自限制在 40 至 120 度。
             WarningTempC = new CpuGpu<int>(Math.Clamp(warn.Cpu, 40, 120), Math.Clamp(warn.Gpu, 40, 120)),
             // 更新間隔限制在 250 至 5000 毫秒。
             RefreshMs = Math.Clamp(s.RefreshMs, 250, 5000),
-            // 重建文字、CPU 圖表及 GPU 圖表顏色；空白值整理為 null。
+            // 重建 CPU 圖表及 GPU 圖表顏色；空白值整理為 null。
             Colors = new ColorSettings(
-                Text: OrNull(colors.Text),
                 GraphCpu: OrNull(colors.GraphCpu),
                 GraphGpu: OrNull(colors.GraphGpu),
                 Warning: OrDefault(colors.Warning, d.Colors.Warning)),
-            // 重建熔岩燈設定，修正列舉值並限制數值範圍。
-            LavaLamp = new LavaLampSettings(
-                // 未定義的動畫來源回退到預設來源。
-                MotionSource: Enum.IsDefined(lava.MotionSource) ? lava.MotionSource : d.LavaLamp.MotionSource,
-                // 保留是否以記憶體用量決定氣泡大小的設定。
-                UseRamForBlobSize: lava.UseRamForBlobSize,
-                // 強度限制在 0.2 至 2.0，非有限數值回退預設值。
-                Intensity: ClampFinite(lava.Intensity, 0.2, 2.0, d.LavaLamp.Intensity),
-                // 每秒影格數限制在 15 至 60。
-                Fps: Math.Clamp(lava.Fps, 15, 60)),
             // 重建 GIF 設定：空白路徑清成 null，無效的顯示模式回退預設。
             ImageGif = new ImageGifSettings(
                 FilePath: OrNull(image.FilePath),
@@ -163,12 +148,6 @@ public sealed class SettingsService
             LavaColorStops = NormalizeStops(s.LavaColorStops, d.LavaColorStops),
             // 氣泡大小差異限制在 0 至 1。
             LavaSizeSpread = ClampFinite(s.LavaSizeSpread, 0.0, 1.0, d.LavaSizeSpread),
-            // 平均變化時間限制在 0.2 至 5 秒。
-            LavaChangeMeanSeconds = ClampFinite(s.LavaChangeMeanSeconds, 0.2, 5.0, d.LavaChangeMeanSeconds),
-            // Alpha 變化參數限制在 0.05 至 5。
-            LavaChangeAlpha = ClampFinite(s.LavaChangeAlpha, 0.05, 5.0, d.LavaChangeAlpha),
-            // Beta 變化參數限制在 0.5 至 5。
-            LavaChangeBeta = ClampFinite(s.LavaChangeBeta, 0.5, 5.0, d.LavaChangeBeta),
             // 氣泡縮放比例限制在 0.5 至 2。
             LavaBubbleScale = ClampFinite(s.LavaBubbleScale, 0.5, 2.0, d.LavaBubbleScale),
             // 媒體燈透明度限制在 0.1 至 1。

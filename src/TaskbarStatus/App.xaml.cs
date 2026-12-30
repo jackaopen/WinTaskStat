@@ -8,23 +8,25 @@ public partial class App : Microsoft.UI.Xaml.Application
 {
     private static string iconpath = Path.Combine(AppContext.BaseDirectory, "Assets", "WTS.ico");
     private TaskbarWindow? _window;
-    private string version = "0.1";
+    private string version = "1.0b";
     private readonly HardwareMonitorService _hms = new();
     private readonly MediaSessionService _MSS = new();
     private readonly TrayService _TS = new(iconpath);
     private readonly SettingsService _SettingSer = new();
-    private SettingsForm? _settingsForm;
+    private SettingsWindow? _settingsWindow;
 
     private void OpenSetting()
     {
-        if (_settingsForm != null && !_settingsForm.IsDisposed)
+        // The tray calls this on its own thread; a WinUI window must be created on the UI thread.
+        _window?.DispatcherQueue.TryEnqueue(() =>
         {
-            _settingsForm.Activate();            
-            return;
-        }
-        _settingsForm = new SettingsForm(_SettingSer);
-        _settingsForm.FormClosed += (_, _) => _settingsForm = null;
-        _settingsForm.Show();                     
+            if (_settingsWindow is null)
+            {
+                _settingsWindow = new SettingsWindow(_SettingSer, version, iconpath);
+                _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            }
+            _settingsWindow.Activate();
+        });
     }
     private void onExit()
     {

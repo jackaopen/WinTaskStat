@@ -2,25 +2,17 @@
     "RightFrameModule": "RamVram",
     "ThemeStyle": "Win11",
     "GraphStyle": "AreaLine",
-    "ShowUsage": { "Cpu": true, "Gpu": true },
     "ShowTemp": { "Cpu": true, "Gpu": true },
     "WarningTempC": { "Cpu": 90, "Gpu": 90 },
     "ShowMiniGraphs": true,
     "RefreshMs": 1000,
     "StartWithWindows": false,
     "Colors": {
-        "Text": null,
         "GraphCpu": null,
         "GraphGpu": null,
         "Warning": "#DC2626"
     },
     "ImageGif": { "FilePath": null, "FitMode": "Fit" },
-    "LavaLamp": {
-        "MotionSource": "CpuUsage",
-        "UseRamForBlobSize": true,
-        "Intensity": 1.0,
-        "Fps": 30
-    },
     "LavaColorSource": "MaxTemp",
     "LavaColorMin": 35,
     "LavaColorMax": 90,
@@ -29,9 +21,6 @@
         { "pos": 1.0, "color": "#FF5A2A" }
     ],
     "LavaSizeSpread": 0.15,
-    "LavaChangeMeanSeconds": 0.5,
-    "LavaChangeAlpha": 1.25,
-    "LavaChangeBeta": 1.5,
     "LavaBubbleScale": 1.0,
     "LavaFollowMusic": true,
     "MediaShowCover": true,
