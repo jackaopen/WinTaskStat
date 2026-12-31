@@ -30,10 +30,10 @@ public sealed partial class TaskbarWindow : Window
     // The host asks for 440 but only gets the gap between the last taskbar button and the tray.
     // As that shrinks, drop whole pieces so nothing is ever cut off.
     private const double CrowdedWidth = 430;    // narrower: no mini graphs
-    private const double TwoFramesWidth = 300;  // narrower: no right module, the left frame takes everything
+    private const double TwoFramesWidth = 315;  // narrower: no right module, the left frame takes everything
     private const double GraphsAloneWidth = 200;// ...and is wide enough for the graphs again down to here
     private const double TightWidth = 135;      // narrower: pack the CPU / GPU text closer
-    private const double NoTempWidth = 116;     // narrower: no temperatures either
+    private const double NoTempWidth = 119;     // narrower: no temperatures either
     private Fit _fit = FitFor(440);
 
     private readonly record struct Fit(bool Graphs, bool Right, bool Tight, bool Temps);
@@ -336,13 +336,13 @@ public sealed partial class TaskbarWindow : Window
         CpuTemp.Visibility = cpuTemp ? Visibility.Visible : Visibility.Collapsed;
         GpuTemp.Visibility = gpuTemp ? Visibility.Visible : Visibility.Collapsed;
         bool tight = _fit.Tight;
-        CpuTempColumn.Width = new GridLength(cpuTemp ? (tight ? 36 : 37) : 0);
-        GpuTempColumn.Width = new GridLength(gpuTemp ? (tight ? 36 : 37) : 0);
+        CpuTempColumn.Width = new GridLength(cpuTemp ? 37 : 0);
+        GpuTempColumn.Width = new GridLength(gpuTemp ? 37 : 0);
         foreach (var row in new[] { CpuRow, GpuRow })
         {
             row.ColumnSpacing = tight ? 3 : 4;
             row.ColumnDefinitions[0].Width = new GridLength(tight ? 29 : 30); // label
-            row.ColumnDefinitions[1].Width = new GridLength(tight ? 34 : 37); // usage
+            row.ColumnDefinitions[1].Width = new GridLength(tight ? 35 : 37); // usage
         }
         LeftFrame.Padding = new Thickness(tight ? 3 : 6, 0, tight ? 3 : 6, 0);
         // Without graphs the left frame shrinks to its text and the right module gets the room.
@@ -352,7 +352,7 @@ public sealed partial class TaskbarWindow : Window
         CpuGraphColumn.Width = GpuGraphColumn.Width = graphs ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         LeftColumn.Width = !right ? new GridLength(1, GridUnitType.Star) : graphs ? new GridLength(LeftWidth) : GridLength.Auto;
         RamText.Visibility = VramText.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
-        RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(75) : new GridLength(0);
+        MemoryTextColumn.MinWidth = full ? 75 : 0;
         RightFrame.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
         double side = tight ? 1.5 : 3;
         LeftFrame.Margin = new Thickness(side, 1.6, right ? 1.5 : side, 2.4);

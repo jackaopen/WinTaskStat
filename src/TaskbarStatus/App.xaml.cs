@@ -57,10 +57,11 @@ public partial class App : Microsoft.UI.Xaml.Application
         _window?.DispatcherQueue.TryEnqueue(() =>
         {
             _window.Close();
+            _hms.Dispose();
             Exit();
         }
         );
-        }
+    }
     public App()
     {
         InitializeComponent();
@@ -76,12 +77,40 @@ public partial class App : Microsoft.UI.Xaml.Application
 
         _TS.Start();
         _SettingSer.Load();
-        _window = new TaskbarWindow(_hms, _MSS);
-        _window.ApplySettings(_SettingSer.Current);
+        // The taskbar window is replaced at times, so only Exit ends the app, not a window closing.
+        DispatcherShutdownMode = Microsoft.UI.Xaml.DispatcherShutdownMode.OnExplicitShutdown;
         // Changed can fire on the WinForms thread; hop to the window's UI thread.
         _SettingSer.Changed += s => _window?.DispatcherQueue.TryEnqueue(() => _window?.ApplySettings(s));
-        _window.Closed += (_, _) => _hms.Dispose();
-        await TaskbarHost.AttachAsync(_window, _window.TaskbarContent);
-        _window.Activate();
+        await ShowTaskbarAsync();
+    }
+
+    private async Task ShowTaskbarAsync()
+    {
+        var window = new TaskbarWindow(_hms, _MSS);
+        window.ApplySettings(_SettingSer.Current);
+        _window = window;
+        await TaskbarHost.AttachAsync(window, window.TaskbarContent, RecreateTaskbar);
+        window.Activate();
+    }
+
+    /// <summary>A new window on the new taskbar, e.g. after the display scale changed.</summary>
+    private async void RecreateTaskbar()
+    {
+        var old = _window;
+        while (true)
+        {
+            await Task.Delay(1000); // give the taskbar time to come back
+            try
+            {
+                await ShowTaskbarAsync();
+                break;
+            }
+            catch (InvalidOperationException) // Explorer is still restarting: there is no taskbar yet
+            {
+                if (_window != old) _window?.Close();
+                _window = old; // keep a window around, the tray works through its dispatcher
+            }
+        }
+        old?.Close();
     }
 }

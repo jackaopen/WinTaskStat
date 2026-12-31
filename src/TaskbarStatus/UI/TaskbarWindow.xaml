@@ -124,30 +124,21 @@
                 <!-- Lava lamp: its own module, and the background of SMTC (so it comes first = drawn underneath) -->
                 <Grid x:Name="LavaHost" Visibility="Collapsed" Margin="-8,0,-8,0"/>
 
-                <!-- RAM + VRAM (default) -->
-                <Grid x:Name="MemoryView" RowDefinitions="*,*" VerticalAlignment="Stretch">
-                    <Grid Grid.Row="0" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="40"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition x:Name="RamTextColumn" Width="75"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="RAM" Style="{StaticResource Label}"/>
-                        <ProgressBar x:Name="RamBar" Grid.Column="1" Height="4" Minimum="0" Maximum="100"
-                                     VerticalAlignment="Center" CornerRadius="2"/>
-                        <TextBlock x:Name="RamText" Grid.Column="2" Text="-- / -- GB" Style="{StaticResource NumDim}"/>
-                    </Grid>
-                    <Grid Grid.Row="1" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="40"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition x:Name="VramTextColumn" Width="75"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="VRAM" Style="{StaticResource Label}"/>
-                        <ProgressBar x:Name="VramBar" Grid.Column="1" Height="4" Minimum="0" Maximum="100"
-                                     VerticalAlignment="Center" CornerRadius="2"/>
-                        <TextBlock x:Name="VramText" Grid.Column="2" Text="-- / -- GB" Style="{StaticResource NumDim}"/>
-                    </Grid>
+                <!-- RAM + VRAM (default). One grid, so both bars line up while the columns fit whatever the text needs -->
+                <Grid x:Name="MemoryView" RowDefinitions="*,*" ColumnSpacing="6" VerticalAlignment="Stretch">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition x:Name="MemoryTextColumn" Width="Auto" MinWidth="75"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="RAM" Style="{StaticResource Label}"/>
+                    <ProgressBar x:Name="RamBar" Grid.Row="0" Grid.Column="1" Height="4" Minimum="0" Maximum="100"
+                                 VerticalAlignment="Center" CornerRadius="2"/>
+                    <TextBlock x:Name="RamText" Grid.Row="0" Grid.Column="2" Text="-- / -- GB" Style="{StaticResource NumDim}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="VRAM" Style="{StaticResource Label}"/>
+                    <ProgressBar x:Name="VramBar" Grid.Row="1" Grid.Column="1" Height="4" Minimum="0" Maximum="100"
+                                 VerticalAlignment="Center" CornerRadius="2"/>
+                    <TextBlock x:Name="VramText" Grid.Row="1" Grid.Column="2" Text="-- / -- GB" Style="{StaticResource NumDim}"/>
                 </Grid>
 
                 <!-- SMTC now playing: cover on the left; title on top; artist and buttons below -->
@@ -187,6 +178,11 @@
                         <TextBlock x:Name="MediaArtist" Text="" FontSize="12" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextDim}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         <StackPanel x:Name="MediaButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel.Resources>
+                                <!-- a disabled button only dims its glyph, no grey plate behind it -->
+                                <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent"/>
+                            </StackPanel.Resources>
                             <Button x:Name="PrevButton" Content="&#xE892;" Style="{StaticResource MediaButton}"/>
                             <Button x:Name="PlayPauseButton" Content="&#xE768;" Style="{StaticResource MediaButton}"/>
                             <Button x:Name="NextButton" Content="&#xE893;" Style="{StaticResource MediaButton}"/>
