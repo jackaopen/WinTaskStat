@@ -179,10 +179,10 @@
                             <ContentControl Tag="Warning (°C)" Style="{StaticResource Row}">
                                 <StackPanel Style="{StaticResource Inline}">
                                     <TextBlock Text="CPU" Style="{StaticResource Caption}"/>
-                                    <NumberBox x:Name="CpuWarnBox" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
+                                    <NumberBox x:Name="CpuWarnBox" Width="108" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
                                     <TextBlock Text="GPU" Style="{StaticResource Caption}"/>
-                                    <NumberBox x:Name="GpuWarnBox" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
-                                    <TextBlock Text="40 – 120 °C" Style="{StaticResource Hint}"/>
+                                    <NumberBox x:Name="GpuWarnBox" Width="108" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
+                                    <TextBlock Text="40 – 120" Style="{StaticResource Hint}"/>
                                 </StackPanel>
                             </ContentControl>
                         </StackPanel>
