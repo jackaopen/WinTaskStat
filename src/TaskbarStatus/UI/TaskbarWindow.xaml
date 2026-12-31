@@ -135,7 +135,7 @@
                     <ProgressBar x:Name="RamBar" Grid.Row="0" Grid.Column="1" Height="4" Minimum="0" Maximum="100"
                                  VerticalAlignment="Center" CornerRadius="2"/>
                     <TextBlock x:Name="RamText" Grid.Row="0" Grid.Column="2" Text="-- / -- GB" Style="{StaticResource NumDim}"/>
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="VRAM" Style="{StaticResource Label}"/>
+                    <TextBlock x:Name="VramLabel" Grid.Row="1" Grid.Column="0" Text="VRAM" Style="{StaticResource Label}"/>
                     <ProgressBar x:Name="VramBar" Grid.Row="1" Grid.Column="1" Height="4" Minimum="0" Maximum="100"
                                  VerticalAlignment="Center" CornerRadius="2"/>
                     <TextBlock x:Name="VramText" Grid.Row="1" Grid.Column="2" Text="-- / -- GB" Style="{StaticResource NumDim}"/>
@@ -148,7 +148,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <!-- Album art: grey plate + accent gradient as the placeholder, the art covers both -->
-                    <Grid Grid.Column="0" Grid.RowSpan="2" Width="38" Height="38" Margin="-4,0,0,0">
+                    <Grid x:Name="CoverBox" Grid.Column="0" Grid.RowSpan="2" Width="38" Height="38" Margin="-4,0,0,0">
                         <Border x:Name="CoverPlate" CornerRadius="4" Background="#808080" Opacity="0.35"/>
                         <Border x:Name="CoverTint" CornerRadius="4" Opacity="0.6">
                             <Border.Background>
@@ -170,9 +170,9 @@
                             </TextBlock>
                         </Canvas>
                     </Grid>
-                    <Grid Grid.Column="1" Grid.Row="1" ColumnSpacing="4">
+                    <Grid x:Name="ArtistRow" Grid.Column="1" Grid.Row="1" ColumnSpacing="4">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition x:Name="ArtistColumn" Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="MediaArtist" Text="" FontSize="12" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"
