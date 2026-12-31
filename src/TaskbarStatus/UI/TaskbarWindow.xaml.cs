@@ -25,6 +25,10 @@ public sealed partial class TaskbarWindow : Window
 {
     private const int HistoryLength = 30;
     private const int BarCount = 15;
+    private const double LeftWidth = 200;    // left frame with the mini graphs
+    private const double CrowdedWidth = 430; // below this the host has squeezed us (it asks for 440): drop the graphs
+    private bool _crowded;
+    private double? _cpuTempC, _gpuTempC;
 
     private readonly Queue<double> _cpuHistory = new();
     private readonly Queue<double> _gpuHistory = new();
@@ -64,6 +68,14 @@ public sealed partial class TaskbarWindow : Window
 
         TitleClip.SizeChanged += (_, _) => UpdateTitleScroll();
         MediaTitle.SizeChanged += (_, _) => UpdateTitleScroll();
+        // The host narrows RootGrid when the taskbar has no room for the preferred width.
+        RootGrid.SizeChanged += (_, e) =>
+        {
+            bool crowded = e.NewSize.Width < CrowdedWidth;
+            if (crowded == _crowded) return;
+            _crowded = crowded;
+            ApplyLayout();
+        };
         CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
         GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
 
@@ -105,9 +117,40 @@ public sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>usage in 0..100, tempC null when the sensor is unavailable.</summary>
-    public void UpdateCpu(double? usage, double? tempC) => UpdateRow(CpuUsage, CpuTemp, _cpuHistory, usage, tempC);
+    public void UpdateCpu(double? usage, double? tempC)
+    {
+        _cpuTempC = tempC;
+        UpdateRow(CpuUsage, CpuTemp, _cpuHistory, usage, tempC);
+        ApplyWarnings();
+    }
 
-    public void UpdateGpu(double? usage, double? tempC) => UpdateRow(GpuUsage, GpuTemp, _gpuHistory, usage, tempC);
+    public void UpdateGpu(double? usage, double? tempC)
+    {
+        _gpuTempC = tempC;
+        UpdateRow(GpuUsage, GpuTemp, _gpuHistory, usage, tempC);
+        ApplyWarnings();
+    }
+
+    /// <summary>
+    /// At or above the warning temperature the row name and temperature take the warning color.
+    /// The name too, so the warning still shows when temperatures are hidden.
+    /// </summary>
+    private void ApplyWarnings()
+    {
+        var color = Custom(_settings.Colors.Warning);
+        Paint(_cpuTempC, _settings.WarningTempC.Cpu, CpuLabel, CpuTemp);
+        Paint(_gpuTempC, _settings.WarningTempC.Gpu, GpuLabel, GpuTemp);
+
+        void Paint(double? temp, int limit, params TextBlock[] texts)
+        {
+            bool hot = temp is double t && Math.Round(t) >= limit; // compare what is shown
+            foreach (var text in texts)
+            {
+                if (hot && color != null) text.Foreground = color;
+                else text.ClearValue(TextBlock.ForegroundProperty); // back to the themed style color
+            }
+        }
+    }
 
     public void UpdateMemory(double ramUsedGb, double ramTotalGb, double? vramUsedGb, double? vramTotalGb)
     {
@@ -279,7 +322,11 @@ public sealed partial class TaskbarWindow : Window
         GpuTemp.Visibility = gpuTemp ? Visibility.Visible : Visibility.Collapsed;
         CpuTempColumn.Width = new GridLength(cpuTemp ? 37 : 0);
         GpuTempColumn.Width = new GridLength(gpuTemp ? 37 : 0);
-        CpuGraph.Visibility = GpuGraph.Visibility = _settings.ShowMiniGraphs ? Visibility.Visible : Visibility.Collapsed;
+        // Without graphs the left frame shrinks to its text and the right module gets the room.
+        bool graphs = _settings.ShowMiniGraphs && !_crowded;
+        CpuGraph.Visibility = GpuGraph.Visibility = graphs ? Visibility.Visible : Visibility.Collapsed;
+        CpuGraphColumn.Width = GpuGraphColumn.Width = graphs ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        LeftColumn.Width = graphs || _layout == LayoutState.Hidden ? new GridLength(LeftWidth) : GridLength.Auto;
         RamText.Visibility = VramText.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
         RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(75) : new GridLength(0);
         RightFrame.Visibility = _layout == LayoutState.Hidden ? Visibility.Collapsed : Visibility.Visible;
@@ -378,6 +425,7 @@ public sealed partial class TaskbarWindow : Window
         VramBar.Foreground = Res("BarVram");
         RamBar.Background = VramBar.Background = Res("Track");
         RamBar.CornerRadius = VramBar.CornerRadius = new CornerRadius(win11 ? 2 : 0);
+        ApplyWarnings();
         RedrawGraphs();
     }
 

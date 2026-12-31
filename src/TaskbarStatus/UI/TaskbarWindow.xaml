@@ -63,8 +63,10 @@
                 </Style>
                 <Style x:Key="MediaButton" TargetType="Button">
                     <Setter Property="IsTextScaleFactorEnabled" Value="False"/>
-                    <Setter Property="Width" Value="24"/>
-                    <Setter Property="Height" Value="24"/>
+                    <Setter Property="Width" Value="28"/>
+                    <Setter Property="Height" Value="22"/>
+                    <Setter Property="MinHeight" Value="0"/>
+                    <Setter Property="MinWidth" Value="0"/>
                     <Setter Property="Padding" Value="0"/>
                     <Setter Property="Background" Value="Transparent"/>
                     <Setter Property="BorderThickness" Value="0"/>
@@ -144,15 +146,14 @@
                     </Grid>
                 </Grid>
 
-                <!-- SMTC now playing -->
-                <Grid x:Name="MediaView" Visibility="Collapsed" ColumnSpacing="4" VerticalAlignment="Center">
+                <!-- SMTC now playing: cover on the left; title on top; artist and buttons below -->
+                <Grid x:Name="MediaView" Visibility="Collapsed" ColumnSpacing="6" VerticalAlignment="Center" RowDefinitions="20,22">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <!-- Album art: grey plate + accent gradient as the placeholder, the art covers both -->
-                    <Grid Grid.Column="0" Width="36" Height="36" Margin="-2,0,2,0">
+                    <Grid Grid.Column="0" Grid.RowSpan="2" Width="38" Height="38" Margin="-2,0,0,0">
                         <Border x:Name="CoverPlate" CornerRadius="4" Background="#808080" Opacity="0.35"/>
                         <Border x:Name="CoverTint" CornerRadius="4" Opacity="0.6">
                             <Border.Background>
@@ -164,25 +165,29 @@
                         </Border>
                         <Border x:Name="CoverArt" CornerRadius="4"/>
                     </Grid>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                        <!-- Canvas lets the title measure at full width; TitleClip is clipped in code and it scrolls -->
-                        <Grid x:Name="TitleClip" Height="20">
-                            <Canvas>
-                                <TextBlock x:Name="MediaTitle" Text="Nothing playing" Style="{StaticResource Label}" MaxLines="1">
-                                    <TextBlock.RenderTransform>
-                                        <TranslateTransform x:Name="TitleShift"/>
-                                    </TextBlock.RenderTransform>
-                                </TextBlock>
-                            </Canvas>
-                        </Grid>
-                        <TextBlock x:Name="MediaArtist" Text="" FontSize="12" IsTextScaleFactorEnabled="False"
+                    <!-- Canvas lets the title measure at full width; TitleClip is clipped in code and it scrolls -->
+                    <Grid x:Name="TitleClip" Grid.Column="1" Height="20">
+                        <Canvas>
+                            <TextBlock x:Name="MediaTitle" Text="Nothing playing" Style="{StaticResource Label}" MaxLines="1">
+                                <TextBlock.RenderTransform>
+                                    <TranslateTransform x:Name="TitleShift"/>
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                        </Canvas>
+                    </Grid>
+                    <Grid Grid.Column="1" Grid.Row="1" ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="MediaArtist" Text="" FontSize="12" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextDim}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                    </StackPanel>
-                    <StackPanel x:Name="MediaButtons" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="PrevButton" Content="&#xE892;" Style="{StaticResource MediaButton}"/>
-                        <Button x:Name="PlayPauseButton" Content="&#xE768;" Style="{StaticResource MediaButton}"/>
-                        <Button x:Name="NextButton" Content="&#xE893;" Style="{StaticResource MediaButton}"/>
-                    </StackPanel>
+                        <StackPanel x:Name="MediaButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="PrevButton" Content="&#xE892;" Style="{StaticResource MediaButton}"/>
+                            <Button x:Name="PlayPauseButton" Content="&#xE768;" Style="{StaticResource MediaButton}"/>
+                            <Button x:Name="NextButton" Content="&#xE893;" Style="{StaticResource MediaButton}"/>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
 
                 <!-- Custom image / GIF -->

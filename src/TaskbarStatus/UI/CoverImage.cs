@@ -7,7 +7,7 @@ namespace TaskbarStatus.UI;
 /// <summary>Album art as a square: black bars baked into the picture are cut off, then the middle is kept.</summary>
 internal static class CoverImage
 {
-    private const int Side = 96;        // decoded size, enough for the 36 px box at 250 % scaling
+    private const int Side = 96;        // decoded size, enough for the 38 px box at 250 % scaling
     private const int BlackLevel = 24;  // JPEG bars are not exactly 0
 
     public static async Task<WriteableBitmap> LoadSquareAsync(byte[] bytes)

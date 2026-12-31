@@ -140,6 +140,12 @@
                             <ContentControl Tag="Startup" Style="{StaticResource Row}">
                                 <CheckBox x:Name="StartupCheck" Content="Start with Windows" Click="OnChanged"/>
                             </ContentControl>
+                            <ContentControl Tag="Restart" Style="{StaticResource Row}">
+                                <StackPanel Style="{StaticResource Inline}">
+                                    <Button Content="Restart app" Click="OnRestart"/>
+                                    <TextBlock Text="Relaunches the taskbar" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </ContentControl>
                         </StackPanel>
                     </StackPanel>
 
@@ -194,6 +200,25 @@
                         <StackPanel Style="{StaticResource Card}">
                             <TextBlock Text="Color" Style="{StaticResource Header}"/>
                             <ContentControl Tag="Color changes by" Style="{StaticResource Row}">
+                                <ComboBox x:Name="MotionBox" SelectionChanged="OnChanged">
+                                    <x:String>Follow a reading</x:String>
+                                    <x:String>Wave (steady cycle)</x:String>
+                                    <x:String>Beat (music pushes)</x:String>
+                                </ComboBox>
+                            </ContentControl>
+                            <ContentControl x:Name="WaveRow" Tag="Wave period (s)" Style="{StaticResource Row}">
+                                <StackPanel Style="{StaticResource Inline}">
+                                    <NumberBox x:Name="WavePeriodBox" Minimum="2" Maximum="120" SmallChange="1" ValueChanged="OnChanged"/>
+                                    <TextBlock Text="one full sweep" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </ContentControl>
+                            <ContentControl x:Name="BeatRow" Tag="Beat push" Style="{StaticResource Row}">
+                                <StackPanel Style="{StaticResource Inline}">
+                                    <NumberBox x:Name="BeatStepBox" Minimum="0.01" Maximum="0.3" SmallChange="0.01" ValueChanged="OnChanged"/>
+                                    <TextBlock Text="bigger = faster per beat" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </ContentControl>
+                            <ContentControl x:Name="SourceRow" Tag="Color follows" Style="{StaticResource Row}">
                                 <ComboBox x:Name="LavaSourceBox" SelectionChanged="OnChanged">
                                     <x:String>Max temperature</x:String>
                                     <x:String>CPU temperature</x:String>
@@ -204,7 +229,7 @@
                                     <x:String>Volume</x:String>
                                 </ComboBox>
                             </ContentControl>
-                            <ContentControl Tag="Range" Style="{StaticResource Row}">
+                            <ContentControl x:Name="RangeRow" Tag="Range" Style="{StaticResource Row}">
                                 <StackPanel Style="{StaticResource Inline}">
                                     <TextBlock Text="Min" Style="{StaticResource Caption}"/>
                                     <NumberBox x:Name="LavaMinBox" ValueChanged="OnChanged"/>
@@ -212,6 +237,9 @@
                                     <NumberBox x:Name="LavaMaxBox" ValueChanged="OnChanged"/>
                                     <TextBlock x:Name="LavaUnit" Style="{StaticResource Hint}"/>
                                 </StackPanel>
+                            </ContentControl>
+                            <ContentControl Tag="Presets" Style="{StaticResource Row}">
+                                <StackPanel x:Name="PresetRow" Orientation="Horizontal" Spacing="6"/>
                             </ContentControl>
                             <ContentControl Tag="Color bar" Style="{StaticResource Row}" HorizontalContentAlignment="Stretch">
                                 <StackPanel Spacing="6">

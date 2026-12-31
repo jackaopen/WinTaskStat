@@ -22,7 +22,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         {
             if (_settingsWindow is null)
             {
-                _settingsWindow = new SettingsWindow(_SettingSer, version, iconpath);
+                _settingsWindow = new SettingsWindow(_SettingSer, version, iconpath) { RestartRequested = Restart };
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             }
             _settingsWindow.Activate();
