@@ -14,7 +14,8 @@
         <DesktopAcrylicBackdrop/>
     </Window.SystemBackdrop>
 
-    <Grid RequestedTheme="Dark">
+    <!-- Transparent, not empty, so that a click on blank space is seen -->
+    <Grid RequestedTheme="Dark" Background="Transparent" Tapped="OnBackgroundTapped">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -74,7 +75,7 @@
                 <Setter Property="Width" Value="220"/>
             </Style>
             <Style TargetType="NumberBox">
-                <Setter Property="Width" Value="92"/>
+                <Setter Property="Width" Value="112"/> <!-- room for 5000 beside the clear button -->
                 <Setter Property="SpinButtonPlacementMode" Value="Compact"/>
             </Style>
         </Grid.Resources>
@@ -100,7 +101,7 @@
                 <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" Margin="16,8"/>
             </NavigationView.PaneFooter>
 
-            <ScrollViewer x:Name="PageScroll">
+            <ScrollViewer x:Name="PageScroll" IsTabStop="True" UseSystemFocusVisuals="False">
                 <Grid x:Name="Pages">
                     <!-- General -->
                     <StackPanel Style="{StaticResource Page}">
@@ -178,10 +179,10 @@
                             <ContentControl Tag="Warning (°C)" Style="{StaticResource Row}">
                                 <StackPanel Style="{StaticResource Inline}">
                                     <TextBlock Text="CPU" Style="{StaticResource Caption}"/>
-                                    <NumberBox x:Name="CpuWarnBox" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
+                                    <NumberBox x:Name="CpuWarnBox" Width="108" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
                                     <TextBlock Text="GPU" Style="{StaticResource Caption}"/>
-                                    <NumberBox x:Name="GpuWarnBox" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
-                                    <TextBlock Text="40 – 120 °C" Style="{StaticResource Hint}"/>
+                                    <NumberBox x:Name="GpuWarnBox" Width="108" Minimum="40" Maximum="120" ValueChanged="OnChanged"/>
+                                    <TextBlock Text="40 – 120" Style="{StaticResource Hint}"/>
                                 </StackPanel>
                             </ContentControl>
                         </StackPanel>
@@ -194,6 +195,18 @@
                         <StackPanel Style="{StaticResource Card}">
                             <TextBlock Text="Color" Style="{StaticResource Header}"/>
                             <ContentControl Tag="Color changes by" Style="{StaticResource Row}">
+                                <ComboBox x:Name="MotionBox" SelectionChanged="OnChanged">
+                                    <x:String>Follow a reading</x:String>
+                                    <x:String>Wave (steady cycle)</x:String>
+                                </ComboBox>
+                            </ContentControl>
+                            <ContentControl x:Name="WaveRow" Tag="Wave period (s)" Style="{StaticResource Row}">
+                                <StackPanel Style="{StaticResource Inline}">
+                                    <NumberBox x:Name="WavePeriodBox" Minimum="2" Maximum="120" SmallChange="1" ValueChanged="OnChanged"/>
+                                    <TextBlock Text="one full sweep" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </ContentControl>
+                            <ContentControl x:Name="SourceRow" Tag="Color follows" Style="{StaticResource Row}">
                                 <ComboBox x:Name="LavaSourceBox" SelectionChanged="OnChanged">
                                     <x:String>Max temperature</x:String>
                                     <x:String>CPU temperature</x:String>
@@ -204,7 +217,7 @@
                                     <x:String>Volume</x:String>
                                 </ComboBox>
                             </ContentControl>
-                            <ContentControl Tag="Range" Style="{StaticResource Row}">
+                            <ContentControl x:Name="RangeRow" Tag="Range" Style="{StaticResource Row}">
                                 <StackPanel Style="{StaticResource Inline}">
                                     <TextBlock Text="Min" Style="{StaticResource Caption}"/>
                                     <NumberBox x:Name="LavaMinBox" ValueChanged="OnChanged"/>
@@ -212,6 +225,9 @@
                                     <NumberBox x:Name="LavaMaxBox" ValueChanged="OnChanged"/>
                                     <TextBlock x:Name="LavaUnit" Style="{StaticResource Hint}"/>
                                 </StackPanel>
+                            </ContentControl>
+                            <ContentControl Tag="Presets" Style="{StaticResource Row}">
+                                <StackPanel x:Name="PresetRow" Orientation="Horizontal" Spacing="6"/>
                             </ContentControl>
                             <ContentControl Tag="Color bar" Style="{StaticResource Row}" HorizontalContentAlignment="Stretch">
                                 <StackPanel Spacing="6">

@@ -1,3 +1,4 @@
+using TaskbarStatus.Models;
 using Color = Windows.UI.Color;
 
 namespace TaskbarStatus.UI;
@@ -44,7 +45,8 @@ public sealed record LavaColorBar(ColorSource Source, double Min, double Max, IR
 /// Each blob's color change takes a random time from a generalized normal distribution
 /// (mean seconds, width alpha, shape beta: 2 = bell curve, lower = longer tail).
 /// </summary>
-public sealed record LavaColorVariation(double SizeSpread = 0.15, double MeanSeconds = 0.5, double Alpha = 1.25, double Beta = 1.5)
+public sealed record LavaColorVariation(double SizeSpread = 0.15, double MeanSeconds = 0.5, double Alpha = 1.25, double Beta = 1.5,
+    LavaColorMotion Motion = LavaColorMotion.Reading, double WavePeriodSeconds = 20)
 {
     private const double Shortest = 0.2;
 

@@ -29,6 +29,8 @@ public record UserSettings
         new(1.0, "#FF5A2A")
     ];
     public double LavaSizeSpread { get; init; } = 0.15;
+    public LavaColorMotion LavaColorMotion { get; init; } = LavaColorMotion.Wave;
+    public double LavaWavePeriodSeconds { get; init; } = 20;
     public double LavaBubbleScale { get; init; } = 1.0;
     public bool LavaFollowMusic { get; init; } = true;
 
@@ -47,6 +49,10 @@ public record ImageGifSettings(string? FilePath, ImageFitMode FitMode);
 public record LavaColorStop(
     [property: JsonPropertyName("pos")] double Position,
     [property: JsonPropertyName("color")] string Color);
+
+/// <summary>Reading: color follows a sensor. Wave: periodic sine sweep. Beat: removed; the name stays so that
+/// settings files which contain it still load (it is read as Wave).</summary>
+public enum LavaColorMotion { Reading, Wave, Beat }
 
 public enum RightModule { RamVram, Smtc, LavaLamp, ImageGif }
 public enum ThemeStyle { Win11, Win10 }
