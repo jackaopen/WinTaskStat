@@ -330,7 +330,7 @@ public sealed partial class TaskbarWindow : Window
         RamText.Visibility = VramText.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
         RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(75) : new GridLength(0);
         RightFrame.Visibility = _layout == LayoutState.Hidden ? Visibility.Collapsed : Visibility.Visible;
-        LeftFrame.Margin = _layout == LayoutState.Hidden ? new Thickness(3, 2, 3, 2) : new Thickness(3, 2, 1.5, 2);
+        LeftFrame.Margin = _layout == LayoutState.Hidden ? new Thickness(3, 1.6, 3, 2.4) : new Thickness(3, 1.6, 1.5, 2.4);
         RightColumn.Width = _layout == LayoutState.Hidden ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
     }
 

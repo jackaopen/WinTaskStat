@@ -66,6 +66,8 @@
                     <Setter Property="Width" Value="28"/>
                     <Setter Property="Height" Value="22"/>
                     <Setter Property="MinHeight" Value="0"/>
+                    <!-- no focus box when the widget window is activated -->
+                    <Setter Property="IsTabStop" Value="False"/>
                     <Setter Property="MinWidth" Value="0"/>
                     <Setter Property="Padding" Value="0"/>
                     <Setter Property="Background" Value="Transparent"/>
@@ -83,7 +85,9 @@
         </Grid.ColumnDefinitions>
 
         <!-- ===== Left frame: Hardware (CPU / GPU rows) ===== -->
-        <Border x:Name="LeftFrame" Grid.Column="0" Margin="3,2,1.5,2" Padding="6,0,6,0"
+        <!-- Frame margins are smaller above than below on purpose: in the taskbar, WinUI places its content
+             1 px below the top of the hosted window, so equal margins look bottom-heavy and clipped. -->
+        <Border x:Name="LeftFrame" Grid.Column="0" Margin="3,1.6,1.5,2.4" Padding="6,0,6,0"
                 BorderThickness="1" CornerRadius="6">
             <Grid RowDefinitions="*,*" VerticalAlignment="Stretch">
                 <Grid x:Name="CpuRow" Grid.Row="0" ColumnSpacing="4">
@@ -114,7 +118,7 @@
         </Border>
 
         <!-- ===== Right frame: one module visible at a time ===== -->
-        <Border x:Name="RightFrame" Grid.Column="1" Margin="1.5,2,3,2" Padding="6,0,6,0"
+        <Border x:Name="RightFrame" Grid.Column="1" Margin="1.5,1.6,3,2.4" Padding="6,0,6,0"
                 BorderThickness="1" CornerRadius="6">
             <Grid>
                 <!-- Lava lamp: its own module, and the background of SMTC (so it comes first = drawn underneath) -->
@@ -153,7 +157,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <!-- Album art: grey plate + accent gradient as the placeholder, the art covers both -->
-                    <Grid Grid.Column="0" Grid.RowSpan="2" Width="38" Height="38" Margin="-2,0,0,0">
+                    <Grid Grid.Column="0" Grid.RowSpan="2" Width="38" Height="38" Margin="-4,0,0,0">
                         <Border x:Name="CoverPlate" CornerRadius="4" Background="#808080" Opacity="0.35"/>
                         <Border x:Name="CoverTint" CornerRadius="4" Opacity="0.6">
                             <Border.Background>
