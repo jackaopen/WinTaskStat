@@ -67,8 +67,6 @@ public sealed partial class TaskbarWindow : Window
         CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
         GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
 
-        mss.MediaUpdateHelper = ShowMedia;
-
         // UI loop: every 1 s, copy hms.Latest onto the screen (cheap, never touches sensors).
         _uiTimer = DispatcherQueue.CreateTimer();
         _uiTimer.Interval = TimeSpan.FromSeconds(1);
@@ -78,8 +76,11 @@ public sealed partial class TaskbarWindow : Window
             ShowMedia(_mss.Latest);
         };
         _uiTimer.Start();
+        // media does not wait for the 1 s tick: a track change or button press shows at once
+        void OnMediaChanged() => DispatcherQueue.TryEnqueue(() => ShowMedia(_mss.Latest));
+        _mss.Changed += OnMediaChanged;
 
-        Closed += (_, _) => { _uiTimer.Stop(); _lava?.Dispose(); _lava = null; _audio.Dispose(); };
+        Closed += (_, _) => { _mss.Changed -= OnMediaChanged; _uiTimer.Stop(); _lava?.Dispose(); _lava = null; _audio.Dispose(); };
         RootGrid.ActualThemeChanged += (_, _) => Refresh();
         ShowModule(_settings.RightFrameModule);
         Refresh();
@@ -179,9 +180,7 @@ public sealed partial class TaskbarWindow : Window
         if (bytes is null) return;
         try
         {
-            var image = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelHeight = 36 };
-            using var stream = new MemoryStream(bytes);
-            await image.SetSourceAsync(stream.AsRandomAccessStream());
+            var image = await CoverImage.LoadSquareAsync(bytes);
             if (ReferenceEquals(bytes, _coverBytes)) // the track may have changed while decoding
                 CoverArt.Background = new ImageBrush { ImageSource = image, Stretch = Stretch.UniformToFill };
         }
@@ -212,7 +211,8 @@ public sealed partial class TaskbarWindow : Window
         _settings = s;
 
         ApplyLavaColors(s);
-        ApplyLavaTuning(new LavaColorVariation(s.LavaSizeSpread), s.LavaBubbleScale);
+        ApplyLavaTuning(new LavaColorVariation(s.LavaSizeSpread, Motion: s.LavaColorMotion,
+            WavePeriodSeconds: s.LavaWavePeriodSeconds), s.LavaBubbleScale);
         if (_lava != null) _lava.FollowMusic = s.LavaFollowMusic;
 
         ShowModule(s.RightFrameModule);          // also re-applies lamp opacity and media options
