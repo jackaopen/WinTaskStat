@@ -20,6 +20,17 @@ public sealed partial class SettingsWindow : Window
     private string? _imagePath;
     private bool _loading = true; // ignore change events until the saved values are shown
 
+    /// <summary>Ready-made lava color bars; the first is the built-in default.</summary>
+    private static readonly (string Name, string[] Colors)[] Presets =
+    [
+        ("Default", ["#7FD4FF", "#FF5A2A"]),
+        ("Ocean", ["#1E5BFF", "#00B7C3", "#7FF0D0"]),
+        ("Sunset", ["#6A3DF0", "#FF3D8A", "#FFB037"]),
+        ("Neon", ["#0FF5C4", "#0080FF", "#FF4DF0", "#B020E8"]),
+        ("Forest", ["#14804A", "#7CCB3E", "#F2E86D"]),
+        ("Magma", ["#8A0F1C", "#E5383B", "#F77F00", "#FCD34D"]),
+    ];
+
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
@@ -41,11 +52,36 @@ public sealed partial class SettingsWindow : Window
         int w = Math.Min((int)(800 * scale), area.Width), h = Math.Min((int)(700 * scale), area.Height);
         AppWindow.MoveAndResize(new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
 
+        foreach (var (name, colors) in Presets) PresetRow.Children.Add(PresetButton(name, colors));
         Nav.SelectedItem = Nav.MenuItems[0];
         Load(_service.Current);
     }
 
     public static string Percent(double value) => $"{value:0}%";
+
+    /// <summary>A small button painted with its gradient; clicking replaces the color bar.</summary>
+    private Microsoft.UI.Xaml.Controls.Button PresetButton(string name, string[] colors)
+    {
+        var stops = colors.Select((c, i) => new LavaColorStop((double)i / (colors.Length - 1), c)).ToArray();
+        var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
+        foreach (var s in stops) gradient.GradientStops.Add(new GradientStop { Offset = s.Position, Color = ColorButton.Parse(s.Color)!.Value });
+
+        var button = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Width = 48, Height = 26, MinWidth = 0, Padding = new Thickness(3),
+            HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+            VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch,
+            Content = new Border { CornerRadius = new CornerRadius(2), Background = gradient },
+        };
+        ToolTipService.SetToolTip(button, name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
+        button.Click += (_, _) =>
+        {
+            ColorBar.SetStops(stops);
+            Save();
+        };
+        return button;
+    }
 
     private void OnPageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs e)
     {
@@ -76,6 +112,9 @@ public sealed partial class SettingsWindow : Window
         CpuWarnBox.Value = s.WarningTempC.Cpu;
         GpuWarnBox.Value = s.WarningTempC.Gpu;
 
+        MotionBox.SelectedIndex = (int)s.LavaColorMotion;
+        WavePeriodBox.Value = s.LavaWavePeriodSeconds;
+        ShowMotionRows();
         LavaSourceBox.SelectedIndex = (int)s.LavaColorSource;
         LoadLavaRange(s);
         ColorBar.SetStops(s.LavaColorStops);
@@ -117,6 +156,8 @@ public sealed partial class SettingsWindow : Window
         ShowMiniGraphs = GraphsCheck.IsChecked == true,
         Colors = new(CpuColor.Hex, GpuColor.Hex, WarningColor.Hex!),
         WarningTempC = new((int)CpuWarnBox.Value, (int)GpuWarnBox.Value),
+        LavaColorMotion = (LavaColorMotion)MotionBox.SelectedIndex,
+        LavaWavePeriodSeconds = WavePeriodBox.Value,
         LavaColorSource = (LavaColorSource)LavaSourceBox.SelectedIndex,
         LavaColorMin = LavaMinBox.Value,
         LavaColorMax = LavaMaxBox.Value,
@@ -132,6 +173,14 @@ public sealed partial class SettingsWindow : Window
         MediaTitleScrollPauseSeconds = ScrollPauseBox.Value,
         ImageGif = new(_imagePath, (ImageFitMode)FitBox.SelectedIndex)
     };
+
+    /// <summary>Only the rows that belong to the chosen color mode are shown.</summary>
+    private void ShowMotionRows()
+    {
+        var motion = (LavaColorMotion)MotionBox.SelectedIndex;
+        SourceRow.Visibility = RangeRow.Visibility = motion == LavaColorMotion.Reading ? Visibility.Visible : Visibility.Collapsed;
+        WaveRow.Visibility = motion == LavaColorMotion.Wave ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void Save()
     {
@@ -171,6 +220,7 @@ public sealed partial class SettingsWindow : Window
         if (ReferenceEquals(sender, LavaMinBox) && LavaMinBox.Value >= LavaMaxBox.Value) LavaMaxBox.Value = LavaMinBox.Value + 1;
         if (ReferenceEquals(sender, LavaMaxBox) && LavaMaxBox.Value <= LavaMinBox.Value) LavaMinBox.Value = LavaMaxBox.Value - 1;
 
+        if (ReferenceEquals(sender, MotionBox)) ShowMotionRows();
         Save();
 
         // Saving may have corrected the range (new source, or both ends at the limit).
@@ -229,9 +279,15 @@ public sealed partial class SettingsWindow : Window
     }
 }
 
-/// <summary>Button that shows a color and opens a color picker. Hex null means "Default".</summary>
+/// <summary>Button that shows a color and opens common colors plus a color picker. Hex null means "Default".</summary>
 public sealed partial class ColorButton : Microsoft.UI.Xaml.Controls.Button
 {
+    private static readonly string[] Swatches =
+    [
+        "#60CDFF", "#0078D4", "#00B7C3", "#6CCB5F", "#14804A", "#FFD23F",
+        "#FF8C00", "#DC2626", "#FF5A8A", "#E3008C", "#B146C2", "#8764B8",
+    ];
+
     private readonly Border _swatch = new() { Width = 16, Height = 16, CornerRadius = new CornerRadius(3) };
     private readonly TextBlock _text = new();
     private string? _hex;
@@ -247,8 +303,36 @@ public sealed partial class ColorButton : Microsoft.UI.Xaml.Controls.Button
         Content = content;
 
         var picker = new ColorPicker { IsMoreButtonVisible = true };
-        var flyout = new Flyout { Content = picker };
+        var panel = new StackPanel { Spacing = 10 };
+        var flyout = new Flyout { Content = panel };
         string? before = null;
+
+        // One click on a common color applies it; the picker below is for anything else.
+        var common = new VariableSizedWrapGrid
+        {
+            Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
+            MaximumRowsOrColumns = 6, ItemWidth = 40, ItemHeight = 32,
+        };
+        foreach (var hex in Swatches)
+        {
+            var choice = new Microsoft.UI.Xaml.Controls.Button
+            {
+                Width = 34, Height = 26, MinWidth = 0, Padding = new Thickness(0),
+                Background = new SolidColorBrush(Parse(hex)!.Value),
+            };
+            // keep the color while hovered or pressed instead of the theme's button fill
+            choice.Resources["ButtonBackgroundPointerOver"] = choice.Resources["ButtonBackgroundPressed"] = choice.Background;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, hex);
+            choice.Click += (_, _) =>
+            {
+                before = null;               // apply even if it matches what the picker shows
+                picker.Color = Parse(hex)!.Value;
+                flyout.Hide();
+            };
+            common.Children.Add(choice);
+        }
+        panel.Children.Add(common);
+        panel.Children.Add(picker);
         flyout.Opening += (_, _) => { picker.Color = Parse(_hex) ?? Microsoft.UI.Colors.White; before = ToHex(picker.Color); };
         flyout.Closed += (_, _) =>
         {

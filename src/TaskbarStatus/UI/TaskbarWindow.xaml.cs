@@ -25,6 +25,25 @@ public sealed partial class TaskbarWindow : Window
 {
     private const int HistoryLength = 30;
     private const int BarCount = 15;
+    private const double LeftWidth = 200;    // left frame with the mini graphs
+
+    // The host asks for 440 but only gets the gap between the last taskbar button and the tray.
+    // As that shrinks, drop whole pieces so nothing is ever cut off.
+    private const double CrowdedWidth = 430;    // narrower: no mini graphs
+    private const double TwoFramesWidth = 300;  // narrower: no right module, the left frame takes everything
+    private const double GraphsAloneWidth = 200;// ...and is wide enough for the graphs again down to here
+    private const double TightWidth = 135;      // narrower: pack the CPU / GPU text closer
+    private const double NoTempWidth = 116;     // narrower: no temperatures either
+    private Fit _fit = FitFor(440);
+
+    private readonly record struct Fit(bool Graphs, bool Right, bool Tight, bool Temps);
+
+    private static Fit FitFor(double width) => new(
+        Graphs: width >= CrowdedWidth || (width >= GraphsAloneWidth && width < TwoFramesWidth),
+        Right: width >= TwoFramesWidth,
+        Tight: width < TightWidth,
+        Temps: width >= NoTempWidth);
+    private double? _cpuTempC, _gpuTempC;
 
     private readonly Queue<double> _cpuHistory = new();
     private readonly Queue<double> _gpuHistory = new();
@@ -64,6 +83,14 @@ public sealed partial class TaskbarWindow : Window
 
         TitleClip.SizeChanged += (_, _) => UpdateTitleScroll();
         MediaTitle.SizeChanged += (_, _) => UpdateTitleScroll();
+        // The host narrows RootGrid when the taskbar has no room for the preferred width.
+        RootGrid.SizeChanged += (_, e) =>
+        {
+            var fit = FitFor(e.NewSize.Width);
+            if (fit == _fit) return;
+            _fit = fit;
+            ApplyLayout();
+        };
         CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
         GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
 
@@ -105,9 +132,40 @@ public sealed partial class TaskbarWindow : Window
     }
 
     /// <summary>usage in 0..100, tempC null when the sensor is unavailable.</summary>
-    public void UpdateCpu(double? usage, double? tempC) => UpdateRow(CpuUsage, CpuTemp, _cpuHistory, usage, tempC);
+    public void UpdateCpu(double? usage, double? tempC)
+    {
+        _cpuTempC = tempC;
+        UpdateRow(CpuUsage, CpuTemp, _cpuHistory, usage, tempC);
+        ApplyWarnings();
+    }
 
-    public void UpdateGpu(double? usage, double? tempC) => UpdateRow(GpuUsage, GpuTemp, _gpuHistory, usage, tempC);
+    public void UpdateGpu(double? usage, double? tempC)
+    {
+        _gpuTempC = tempC;
+        UpdateRow(GpuUsage, GpuTemp, _gpuHistory, usage, tempC);
+        ApplyWarnings();
+    }
+
+    /// <summary>
+    /// At or above the warning temperature the row name and temperature take the warning color.
+    /// The name too, so the warning still shows when temperatures are hidden.
+    /// </summary>
+    private void ApplyWarnings()
+    {
+        var color = Custom(_settings.Colors.Warning);
+        Paint(_cpuTempC, _settings.WarningTempC.Cpu, CpuLabel, CpuTemp);
+        Paint(_gpuTempC, _settings.WarningTempC.Gpu, GpuLabel, GpuTemp);
+
+        void Paint(double? temp, int limit, params TextBlock[] texts)
+        {
+            bool hot = temp is double t && Math.Round(t) >= limit; // compare what is shown
+            foreach (var text in texts)
+            {
+                if (hot && color != null) text.Foreground = color;
+                else text.ClearValue(TextBlock.ForegroundProperty); // back to the themed style color
+            }
+        }
+    }
 
     public void UpdateMemory(double ramUsedGb, double ramTotalGb, double? vramUsedGb, double? vramTotalGb)
     {
@@ -274,17 +332,31 @@ public sealed partial class TaskbarWindow : Window
     private void ApplyLayout()
     {
         bool full = _layout == LayoutState.Full;
-        bool cpuTemp = full && _settings.ShowTemp.Cpu, gpuTemp = full && _settings.ShowTemp.Gpu;
+        bool cpuTemp = full && _fit.Temps && _settings.ShowTemp.Cpu, gpuTemp = full && _fit.Temps && _settings.ShowTemp.Gpu;
         CpuTemp.Visibility = cpuTemp ? Visibility.Visible : Visibility.Collapsed;
         GpuTemp.Visibility = gpuTemp ? Visibility.Visible : Visibility.Collapsed;
-        CpuTempColumn.Width = new GridLength(cpuTemp ? 37 : 0);
-        GpuTempColumn.Width = new GridLength(gpuTemp ? 37 : 0);
-        CpuGraph.Visibility = GpuGraph.Visibility = _settings.ShowMiniGraphs ? Visibility.Visible : Visibility.Collapsed;
+        bool tight = _fit.Tight;
+        CpuTempColumn.Width = new GridLength(cpuTemp ? (tight ? 36 : 37) : 0);
+        GpuTempColumn.Width = new GridLength(gpuTemp ? (tight ? 36 : 37) : 0);
+        foreach (var row in new[] { CpuRow, GpuRow })
+        {
+            row.ColumnSpacing = tight ? 3 : 4;
+            row.ColumnDefinitions[0].Width = new GridLength(tight ? 29 : 30); // label
+            row.ColumnDefinitions[1].Width = new GridLength(tight ? 34 : 37); // usage
+        }
+        LeftFrame.Padding = new Thickness(tight ? 3 : 6, 0, tight ? 3 : 6, 0);
+        // Without graphs the left frame shrinks to its text and the right module gets the room.
+        bool graphs = _settings.ShowMiniGraphs && _fit.Graphs;
+        bool right = _layout != LayoutState.Hidden && _fit.Right;
+        CpuGraph.Visibility = GpuGraph.Visibility = graphs ? Visibility.Visible : Visibility.Collapsed;
+        CpuGraphColumn.Width = GpuGraphColumn.Width = graphs ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        LeftColumn.Width = !right ? new GridLength(1, GridUnitType.Star) : graphs ? new GridLength(LeftWidth) : GridLength.Auto;
         RamText.Visibility = VramText.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
         RamTextColumn.Width = VramTextColumn.Width = full ? new GridLength(75) : new GridLength(0);
-        RightFrame.Visibility = _layout == LayoutState.Hidden ? Visibility.Collapsed : Visibility.Visible;
-        LeftFrame.Margin = _layout == LayoutState.Hidden ? new Thickness(3, 2, 3, 2) : new Thickness(3, 2, 1.5, 2);
-        RightColumn.Width = _layout == LayoutState.Hidden ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        RightFrame.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
+        double side = tight ? 1.5 : 3;
+        LeftFrame.Margin = new Thickness(side, 1.6, right ? 1.5 : side, 2.4);
+        RightColumn.Width = right ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
     }
 
     /// <summary>Lava lamp colors.</summary>
@@ -378,6 +450,7 @@ public sealed partial class TaskbarWindow : Window
         VramBar.Foreground = Res("BarVram");
         RamBar.Background = VramBar.Background = Res("Track");
         RamBar.CornerRadius = VramBar.CornerRadius = new CornerRadius(win11 ? 2 : 0);
+        ApplyWarnings();
         RedrawGraphs();
     }
 
