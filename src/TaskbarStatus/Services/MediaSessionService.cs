@@ -1,4 +1,5 @@
 
+using System.Threading.Channels;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -15,30 +16,72 @@ public sealed record MediaReadings
 
 public sealed class MediaSessionService
 {
-    // Players often publish the new title before the new art, so re-read a few times after a track change.
-    private const int CoverReads = 3;
+    // Players often publish the new title before the new art, so keep re-reading for a while after a track change.
+    private const int CoverReadWindowMs = 3000;
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private (string?, string?, string?) _coverTrack;
-    private int _coverReadsLeft;
+    private long _coverReadUntil;
     private byte[]? _cover;
-    public Action<MediaReadings>? MediaUpdateHelper;
+
+    // Set by the player's events to read right away; holds at most one pending wake-up.
+    private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+    private GlobalSystemMediaTransportControlsSession? _watched;
 
     public MediaReadings Latest { get; private set; } = new();
+
+    /// <summary>Latest has new content. Raised on a background thread.</summary>
+    public event Action? Changed;
 
     public void Start(TimeSpan interval)
     {
         Task.Run(async () =>
         {
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            _manager.CurrentSessionChanged += (_, _) => Wake();
             while (true)
             {
-                try { Latest = await ReadSessionAsync(); }
-                catch { Latest = new(); }   // the player closed while we were reading it
-                await Task.Delay(interval);
+                MediaReadings readings;
+                try
+                {
+                    Watch(_manager.GetCurrentSession());
+                    readings = await ReadSessionAsync();
+                }
+                catch { readings = new(); }   // the player closed while we were reading it
+                if (readings != Latest)
+                {
+                    Latest = readings;
+                    Changed?.Invoke();
+                }
+
+                // the next player event, or the interval in case a player does not send any
+                using var timeout = new CancellationTokenSource(interval);
+                try { await _wake.Reader.ReadAsync(timeout.Token); }
+                catch (OperationCanceledException) { }
             }
         });
     }
+
+    private void Wake() => _wake.Writer.TryWrite(true);
+
+    private void Watch(GlobalSystemMediaTransportControlsSession? session)
+    {
+        if (ReferenceEquals(session, _watched)) return;
+        if (_watched is not null)
+        {
+            _watched.MediaPropertiesChanged -= OnMediaChanged;
+            _watched.PlaybackInfoChanged -= OnPlaybackChanged;
+        }
+        _watched = session;
+        if (session is null) return;
+        session.MediaPropertiesChanged += OnMediaChanged;
+        session.PlaybackInfoChanged += OnPlaybackChanged;
+    }
+
+    private void OnMediaChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) => Wake();
+
+    private void OnPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) => Wake();
 
     private async Task<MediaReadings> ReadSessionAsync()
     {
@@ -57,12 +100,11 @@ public sealed class MediaSessionService
         if (track != _coverTrack)
         {
             _coverTrack = track;
-            _coverReadsLeft = CoverReads;
+            _coverReadUntil = Environment.TickCount64 + CoverReadWindowMs;
             _cover = null;
         }
-        if (_coverReadsLeft > 0)
+        if (Environment.TickCount64 < _coverReadUntil)
         {
-            _coverReadsLeft--;
             var cover = await ReadCoverAsync(song.Thumbnail);
             // keep the same array when nothing changed, so the UI can compare by reference
             if (cover is not null && (_cover is null || !cover.AsSpan().SequenceEqual(_cover))) _cover = cover;
@@ -105,11 +147,7 @@ public sealed class MediaSessionService
     public async Task PlayPauseAsync() 
     { 
         var session = _manager?.GetCurrentSession();
-        if (session is not null && await session.TryTogglePlayPauseAsync())
-        {
-            Latest.IsPlaying = !Latest.IsPlaying;
-            if(MediaUpdateHelper is not null) MediaUpdateHelper(Latest);
-        }
+        if (session is not null) await session.TryTogglePlayPauseAsync(); 
     }
 
     public async Task NextAsync()

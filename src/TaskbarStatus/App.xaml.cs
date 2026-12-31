@@ -28,6 +28,29 @@ public partial class App : Microsoft.UI.Xaml.Application
             _settingsWindow.Activate();
         });
     }
+    /// <summary>Starts a fresh copy a moment later, then closes this one (so two copies never share the taskbar).</summary>
+    private void Restart()
+    {
+        if (Environment.ProcessPath is { } exe)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c ping -n 3 127.0.0.1 >nul & start \"\" \"{exe}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                return;   // could not schedule the new copy; keep running instead of quitting with nothing to replace us
+            }
+        }
+        onExit();
+    }
+
     private void onExit()
     {
         //queue to UI thread
@@ -49,6 +72,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         _MSS.Start(TimeSpan.FromSeconds(1));
         _TS.ApplyonSetting(OpenSetting);
         _TS.ApplyonExit(onExit);
+        _TS.ApplyonRestart(Restart);
 
         _TS.Start();
         _SettingSer.Load();
