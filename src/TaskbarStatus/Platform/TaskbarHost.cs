@@ -6,7 +6,11 @@ namespace TaskbarStatus.Platform;
 
 internal static class TaskbarHost
 {
-    public static async Task AttachAsync(Window window, FrameworkElement root)
+    /// <param name="recreate">
+    /// Called when the window is no longer usable on the taskbar: the display scale changed, the monitor went away
+    /// or Explorer restarted. The library has hidden the window by then, so the caller must attach a new one.
+    /// </param>
+    public static async Task AttachAsync(Window window, FrameworkElement root, Action recreate)
     {
         var host = new TaskbarContentHost(window, root, new TaskbarContentHostOptions
         {
@@ -15,6 +19,14 @@ internal static class TaskbarHost
         });
 
         window.Closed += (_, _) => host.Dispose();
+        bool lost = false;
+        host.TaskbarWindowRecreationRequired += (_, _) =>
+        {
+            if (lost) return; // one new window is enough, however many reasons are reported
+            lost = true;
+            host.Dispose();
+            recreate();
+        };
         await host.AttachWhenLayoutReadyAsync();
     }
 }

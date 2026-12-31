@@ -44,6 +44,10 @@ public sealed class LavaLampRenderer : IDisposable
     private Microsoft.Graphics.Canvas.Geometry.CanvasGeometry? _clip;
     private (double W, double H, float Radius, object? Device) _clipKey;
 
+    // Frames are drawn on the canvas' own thread while Dispose runs on the UI thread.
+    private readonly object _drawGate = new();
+    private bool _disposed;
+
     private LavaFrameInput _target;
     private LavaStyle _style = LavaStyle.Soft;
 
@@ -104,18 +108,30 @@ public sealed class LavaLampRenderer : IDisposable
     {
         if (_canvas == null) return;
         _canvas.Draw -= OnDraw;
+        lock (_drawGate) // waits for a frame in progress; freeing its effects under it crashes the app
+        {
+            _disposed = true;
+            _blobs?.Dispose();
+            _blobs = null;
+            _glow?.Dispose(); _threshold?.Dispose(); _blur?.Dispose(); _clip?.Dispose();
+            _glow = null; _threshold = null; _blur = null; _clip = null;
+        }
         _host.Children.Remove(_canvas);
         _canvas.RemoveFromVisualTree(); // Win2D: release the swap chain / device
         _canvas = null;
-        _blobs?.Dispose();
-        _blobs = null;
-        _glow?.Dispose(); _threshold?.Dispose(); _blur?.Dispose(); _clip?.Dispose();
-        _glow = null; _threshold = null; _blur = null; _clip = null;
     }
 
     // ------------------------------------------------------------------ drawing
 
     private void OnDraw(ICanvasAnimatedControl sender, CanvasAnimatedDrawEventArgs args)
+    {
+        lock (_drawGate)
+        {
+            if (!_disposed) DrawFrame(sender, args);
+        }
+    }
+
+    private void DrawFrame(ICanvasAnimatedControl sender, CanvasAnimatedDrawEventArgs args)
     {
         double w = sender.Size.Width, h = sender.Size.Height;
         if (w < 4 || h < 4) return;

@@ -232,6 +232,17 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    /// <summary>
+    /// A focused number box keeps its enlarged arrows open over the page, and blank space does not take
+    /// focus by itself. So a click that lands on no input control moves the focus to the page.
+    /// </summary>
+    private void OnBackgroundTapped(object sender, TappedRoutedEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d))
+            if (d is NumberBox or Microsoft.UI.Xaml.Controls.ComboBox or Slider or Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ColorBarEditor) return;
+        PageScroll.Focus(FocusState.Programmatic);
+    }
+
     private void OnDefaultGraphColors(object sender, RoutedEventArgs e)
     {
         CpuColor.Hex = GpuColor.Hex = null;

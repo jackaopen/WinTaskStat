@@ -14,7 +14,8 @@
         <DesktopAcrylicBackdrop/>
     </Window.SystemBackdrop>
 
-    <Grid RequestedTheme="Dark">
+    <!-- Transparent, not empty, so that a click on blank space is seen -->
+    <Grid RequestedTheme="Dark" Background="Transparent" Tapped="OnBackgroundTapped">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -74,7 +75,7 @@
                 <Setter Property="Width" Value="220"/>
             </Style>
             <Style TargetType="NumberBox">
-                <Setter Property="Width" Value="92"/>
+                <Setter Property="Width" Value="112"/> <!-- room for 5000 beside the clear button -->
                 <Setter Property="SpinButtonPlacementMode" Value="Compact"/>
             </Style>
         </Grid.Resources>
@@ -100,7 +101,7 @@
                 <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" Margin="16,8"/>
             </NavigationView.PaneFooter>
 
-            <ScrollViewer x:Name="PageScroll">
+            <ScrollViewer x:Name="PageScroll" IsTabStop="True" UseSystemFocusVisuals="False">
                 <Grid x:Name="Pages">
                     <!-- General -->
                     <StackPanel Style="{StaticResource Page}">
