@@ -20,9 +20,6 @@ public sealed partial class SettingsWindow : Window
     private string? _imagePath;
     private bool _loading = true; // ignore change events until the saved values are shown
 
-    /// <summary>Set by the app; invoked when the user confirms "Restart app".</summary>
-    public Action? RestartRequested { get; set; } // not init: the XAML compiler generates a setter
-
     /// <summary>Ready-made lava color bars; the first is the built-in default.</summary>
     private static readonly (string Name, string[] Colors)[] Presets =
     [
@@ -117,7 +114,6 @@ public sealed partial class SettingsWindow : Window
 
         MotionBox.SelectedIndex = (int)s.LavaColorMotion;
         WavePeriodBox.Value = s.LavaWavePeriodSeconds;
-        BeatStepBox.Value = s.LavaBeatStep;
         ShowMotionRows();
         LavaSourceBox.SelectedIndex = (int)s.LavaColorSource;
         LoadLavaRange(s);
@@ -162,7 +158,6 @@ public sealed partial class SettingsWindow : Window
         WarningTempC = new((int)CpuWarnBox.Value, (int)GpuWarnBox.Value),
         LavaColorMotion = (LavaColorMotion)MotionBox.SelectedIndex,
         LavaWavePeriodSeconds = WavePeriodBox.Value,
-        LavaBeatStep = Math.Round(BeatStepBox.Value, 2), // the spin buttons add up 0.010000001
         LavaColorSource = (LavaColorSource)LavaSourceBox.SelectedIndex,
         LavaColorMin = LavaMinBox.Value,
         LavaColorMax = LavaMaxBox.Value,
@@ -185,7 +180,6 @@ public sealed partial class SettingsWindow : Window
         var motion = (LavaColorMotion)MotionBox.SelectedIndex;
         SourceRow.Visibility = RangeRow.Visibility = motion == LavaColorMotion.Reading ? Visibility.Visible : Visibility.Collapsed;
         WaveRow.Visibility = motion == LavaColorMotion.Wave ? Visibility.Visible : Visibility.Collapsed;
-        BeatRow.Visibility = motion == LavaColorMotion.Beat ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Save()
@@ -228,8 +222,6 @@ public sealed partial class SettingsWindow : Window
 
         if (ReferenceEquals(sender, MotionBox)) ShowMotionRows();
         Save();
-        // Show the rounded step, not the float leftovers.
-        if (ReferenceEquals(sender, BeatStepBox)) BeatStepBox.Value = _service.Current.LavaBeatStep;
 
         // Saving may have corrected the range (new source, or both ends at the limit).
         if (ReferenceEquals(sender, LavaSourceBox) || ReferenceEquals(sender, LavaMinBox) || ReferenceEquals(sender, LavaMaxBox))
@@ -249,20 +241,6 @@ public sealed partial class SettingsWindow : Window
         for (var d = e.OriginalSource as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d))
             if (d is NumberBox or Microsoft.UI.Xaml.Controls.ComboBox or Slider or Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ColorBarEditor) return;
         PageScroll.Focus(FocusState.Programmatic);
-    }
-
-    private async void OnRestart(object sender, RoutedEventArgs e)
-    {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot, RequestedTheme = ElementTheme.Dark,
-            Title = "Restart WinTaskStat now?", PrimaryButtonText = "Restart", CloseButtonText = "Cancel",
-        };
-        try
-        {
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary) RestartRequested?.Invoke();
-        }
-        catch (COMException) { } // another dialog is already open
     }
 
     private void OnDefaultGraphColors(object sender, RoutedEventArgs e)

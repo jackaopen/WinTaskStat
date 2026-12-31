@@ -46,7 +46,7 @@ public sealed record LavaColorBar(ColorSource Source, double Min, double Max, IR
 /// (mean seconds, width alpha, shape beta: 2 = bell curve, lower = longer tail).
 /// </summary>
 public sealed record LavaColorVariation(double SizeSpread = 0.15, double MeanSeconds = 0.5, double Alpha = 1.25, double Beta = 1.5,
-    LavaColorMotion Motion = LavaColorMotion.Reading, double WavePeriodSeconds = 20, double BeatStep = 0.05)
+    LavaColorMotion Motion = LavaColorMotion.Reading, double WavePeriodSeconds = 20)
 {
     private const double Shortest = 0.2;
 

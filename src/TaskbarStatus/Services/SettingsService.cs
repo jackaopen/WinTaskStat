@@ -148,9 +148,8 @@ public sealed class SettingsService
             LavaColorStops = NormalizeStops(s.LavaColorStops, d.LavaColorStops),
             // 氣泡大小差異限制在 0 至 1。
             LavaSizeSpread = ClampFinite(s.LavaSizeSpread, 0.0, 1.0, d.LavaSizeSpread),
-            LavaColorMotion = Enum.IsDefined(s.LavaColorMotion) ? s.LavaColorMotion : d.LavaColorMotion,
+            LavaColorMotion = s.LavaColorMotion is LavaColorMotion.Reading or LavaColorMotion.Wave ? s.LavaColorMotion : d.LavaColorMotion,
             LavaWavePeriodSeconds = ClampFinite(s.LavaWavePeriodSeconds, 2.0, 120.0, d.LavaWavePeriodSeconds),
-            LavaBeatStep = ClampFinite(s.LavaBeatStep, 0.01, 0.3, d.LavaBeatStep),
             // 氣泡縮放比例限制在 0.5 至 2。
             LavaBubbleScale = ClampFinite(s.LavaBubbleScale, 0.5, 2.0, d.LavaBubbleScale),
             // 媒體燈透明度限制在 0.1 至 1。

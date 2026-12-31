@@ -270,7 +270,7 @@ public sealed partial class TaskbarWindow : Window
 
         ApplyLavaColors(s);
         ApplyLavaTuning(new LavaColorVariation(s.LavaSizeSpread, Motion: s.LavaColorMotion,
-            WavePeriodSeconds: s.LavaWavePeriodSeconds, BeatStep: s.LavaBeatStep), s.LavaBubbleScale);
+            WavePeriodSeconds: s.LavaWavePeriodSeconds), s.LavaBubbleScale);
         if (_lava != null) _lava.FollowMusic = s.LavaFollowMusic;
 
         ShowModule(s.RightFrameModule);          // also re-applies lamp opacity and media options
