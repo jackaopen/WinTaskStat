@@ -1,5 +1,5 @@
 
-using System.Threading.Channels;
+using TaskbarStatus.Models;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -16,17 +16,11 @@ public sealed record MediaReadings
 
 public sealed class MediaSessionService
 {
-    // Players often publish the new title before the new art, so keep re-reading for a while after a track change.
-    private const int CoverReadWindowMs = 3000;
-
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
-    private (string?, string?, string?) _coverTrack;
-    private long _coverReadUntil;
     private byte[]? _cover;
 
-    // Set by the player's events to read right away; holds at most one pending wake-up.
-    private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+    // Released by the player's events, so the loop reads right away.
+    private readonly SemaphoreSlim _wake = new(0);
     private GlobalSystemMediaTransportControlsSession? _watched;
 
     public MediaReadings Latest { get; private set; } = new();
@@ -34,12 +28,19 @@ public sealed class MediaSessionService
     /// <summary>Latest has new content. Raised on a background thread.</summary>
     public event Action? Changed;
 
-    public void Start(TimeSpan interval)
+    private TimeSpan RefreshTimeSpan = TimeSpan.FromMilliseconds(1000);
+
+    public void UpdateTimeSpan(UserSettings usersetting)
+    {
+        RefreshTimeSpan = TimeSpan.FromMilliseconds(usersetting.RefreshMs);
+    }
+
+    public void Start()
     {
         Task.Run(async () =>
         {
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            _manager.CurrentSessionChanged += (_, _) => Wake();
+            _manager.CurrentSessionChanged += Wake;
             while (true)
             {
                 MediaReadings readings;
@@ -56,32 +57,27 @@ public sealed class MediaSessionService
                 }
 
                 // the next player event, or the interval in case a player does not send any
-                using var timeout = new CancellationTokenSource(interval);
-                try { await _wake.Reader.ReadAsync(timeout.Token); }
-                catch (OperationCanceledException) { }
+                await _wake.WaitAsync(RefreshTimeSpan);
             }
         });
     }
 
-    private void Wake() => _wake.Writer.TryWrite(true);
+    // Handles every player event; which one it was does not matter, the loop reads everything again.
+    private void Wake(object sender, object args) => _wake.Release();
 
     private void Watch(GlobalSystemMediaTransportControlsSession? session)
     {
         if (ReferenceEquals(session, _watched)) return;
         if (_watched is not null)
         {
-            _watched.MediaPropertiesChanged -= OnMediaChanged;
-            _watched.PlaybackInfoChanged -= OnPlaybackChanged;
+            _watched.MediaPropertiesChanged -= Wake;
+            _watched.PlaybackInfoChanged -= Wake;
         }
         _watched = session;
         if (session is null) return;
-        session.MediaPropertiesChanged += OnMediaChanged;
-        session.PlaybackInfoChanged += OnPlaybackChanged;
+        session.MediaPropertiesChanged += Wake;
+        session.PlaybackInfoChanged += Wake;
     }
-
-    private void OnMediaChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) => Wake();
-
-    private void OnPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) => Wake();
 
     private async Task<MediaReadings> ReadSessionAsync()
     {
@@ -96,19 +92,9 @@ public sealed class MediaSessionService
         bool _isplaying = playback.PlaybackStatus ==
             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
         
-        var track = (session.SourceAppUserModelId, song.Title, song.Artist);
-        if (track != _coverTrack)
-        {
-            _coverTrack = track;
-            _coverReadUntil = Environment.TickCount64 + CoverReadWindowMs;
-            _cover = null;
-        }
-        if (Environment.TickCount64 < _coverReadUntil)
-        {
-            var cover = await ReadCoverAsync(song.Thumbnail);
-            // keep the same array when nothing changed, so the UI can compare by reference
-            if (cover is not null && (_cover is null || !cover.AsSpan().SequenceEqual(_cover))) _cover = cover;
-        }
+        // show whatever picture SMTC has now; keep the same array when nothing changed, so the UI can compare by reference
+        var cover = await ReadCoverAsync(song.Thumbnail);
+        if (cover is null || _cover is null || !cover.AsSpan().SequenceEqual(_cover)) _cover = cover;
 
         return new MediaReadings
         {

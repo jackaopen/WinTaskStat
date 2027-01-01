@@ -34,6 +34,9 @@ public sealed partial class TaskbarWindow : Window
     private const double MinBar = 30;        // shortest RAM / VRAM bar that still reads as a bar
     private const double MinGraph = 60;      // narrowest mini graph worth drawing
     private const double MemoryTextMin = 75; // the GB numbers keep this much, so the bars do not jump
+    private const double CoverSide = 38;     // album art height, and its width when square
+    private const double MaxCoverAspect = 2; // a very wide picture must not push the title out
+    private double _coverAspect = 1;         // width / height of the picture shown
     private double _width = TaskbarHost.PreferredWidth;
     private (double Label, double Usage, double Temp) _textWidths;
     private Fit _fit = new(true, true, true, false, true);
@@ -91,7 +94,7 @@ public sealed partial class TaskbarWindow : Window
         CpuGraph.SizeChanged += (_, _) => RedrawGraphs();
         GpuGraph.SizeChanged += (_, _) => RedrawGraphs();
 
-        // UI loop: every 1 s, copy hms.Latest onto the screen (cheap, never touches sensors).
+        // UI loop: every RefreshMs (see UpdateTimeSpan), copy hms.Latest onto the screen (cheap, never touches sensors).
         _uiTimer = DispatcherQueue.CreateTimer();
         _uiTimer.Interval = TimeSpan.FromSeconds(1);
         _uiTimer.Tick += (_, _) =>
@@ -100,7 +103,7 @@ public sealed partial class TaskbarWindow : Window
             ShowMedia(_mss.Latest);
         };
         _uiTimer.Start();
-        // media does not wait for the 1 s tick: a track change or button press shows at once
+        // media does not wait for the next tick: a track change or button press shows at once
         void OnMediaChanged() => DispatcherQueue.TryEnqueue(() => ShowMedia(_mss.Latest));
         _mss.Changed += OnMediaChanged;
 
@@ -227,20 +230,36 @@ public sealed partial class TaskbarWindow : Window
         _titleScroll.Begin();
     }
 
-    /// <summary>Null or undecodable art leaves CoverArt empty, which shows the placeholder underneath.</summary>
+    /// <summary>Shows the SMTC picture as it is. No art or undecodable art shows the placeholder underneath.</summary>
     private async Task SetCoverAsync(byte[]? bytes)
     {
         if (ReferenceEquals(bytes, _coverBytes)) return;
         _coverBytes = bytes;
         CoverArt.Background = null;
-        if (bytes is null) return;
+        if (bytes is null) { SetCoverAspect(1); return; }
         try
         {
-            var image = await CoverImage.LoadSquareAsync(bytes);
-            if (ReferenceEquals(bytes, _coverBytes)) // the track may have changed while decoding
-                CoverArt.Background = new ImageBrush { ImageSource = image, Stretch = Stretch.UniformToFill };
+            // the brush is set before loading, so a slow old picture can't replace a newer one
+            var image = new BitmapImage();
+            CoverArt.Background = new ImageBrush { ImageSource = image, Stretch = Stretch.Uniform };
+            using var stream = new MemoryStream(bytes);
+            await image.SetSourceAsync(stream.AsRandomAccessStream());
+            if (ReferenceEquals(bytes, _coverBytes)) // the track may have changed while loading
+                SetCoverAspect((double)image.PixelWidth / image.PixelHeight);
         }
-        catch { } // unsupported format: keep the placeholder
+        catch // unsupported format: keep the placeholder
+        {
+            if (ReferenceEquals(bytes, _coverBytes)) SetCoverAspect(1);
+        }
+    }
+
+    /// <summary>A wide picture gets a wider box, see ApplyLayout.</summary>
+    private void SetCoverAspect(double aspect)
+    {
+        aspect = Math.Clamp(aspect, 1, MaxCoverAspect);
+        if (aspect == _coverAspect) return;
+        _coverAspect = aspect;
+        ApplyLayout();
     }
 
     private static async Task SendToPlayer(Func<Task> command)
@@ -265,6 +284,7 @@ public sealed partial class TaskbarWindow : Window
     {
         var old = _settings;
         _settings = s;
+        UpdateTimeSpan(s);
 
         ApplyLavaColors(s);
         ApplyLavaTuning(new LavaColorVariation(s.LavaSizeSpread, Motion: s.LavaColorMotion,
@@ -276,6 +296,13 @@ public sealed partial class TaskbarWindow : Window
         ApplyImage(s);
         ApplyLayout();
         ApplyTheme(s);
+    }
+
+    /// <summary>The display refreshes as often as the sensors are read.</summary>
+    private void UpdateTimeSpan(UserSettings s)
+    {
+        var interval = TimeSpan.FromMilliseconds(s.RefreshMs);
+        if (_uiTimer.Interval != interval) _uiTimer.Interval = interval;
     }
 
     private void ApplyLavaColors(UserSettings s)
@@ -381,7 +408,7 @@ public sealed partial class TaskbarWindow : Window
             case RightModule.Smtc:
                 // title and artist get at least the width of the buttons, shown or not (4 = gap beside the artist)
                 double buttons = PrevButton.Width + PlayPauseButton.Width + NextButton.Width + 4;
-                double cover = extras && _settings.MediaShowCover ? CoverBox.Width + CoverBox.Margin.Left + 6 : 0;
+                double cover = extras && _settings.MediaShowCover ? CoverSide + CoverBox.Margin.Left + 6 : 0;
                 return frame + cover + buttons;
             case RightModule.RamVram:
                 double numbers = extras && _layout == LayoutState.Full
@@ -430,6 +457,10 @@ public sealed partial class TaskbarWindow : Window
         LeftColumn.Width = !right ? new GridLength(1, GridUnitType.Star) : graphs ? new GridLength(LeftWidth) : GridLength.Auto;
         bool cover = _settings.MediaShowCover && _fit.Extras;
         CoverBox.Visibility = cover ? Visibility.Visible : Visibility.Collapsed;
+        // The fit is decided with a square cover; a wide one only takes room that is left over.
+        double leftWidth = graphs ? LeftWidth : LeftNeeds(_fit.Tight, cpuTemp || gpuTemp, alone: false);
+        double spare = Math.Max(0, _width - leftWidth - RightNeeds(extras: true));
+        CoverBox.Width = Math.Min(CoverSide * _coverAspect, CoverSide + spare);
         MediaView.ColumnSpacing = cover ? 6 : 0;
         bool numbers = full && _fit.Extras;
         RamText.Visibility = VramText.Visibility = numbers ? Visibility.Visible : Visibility.Collapsed;

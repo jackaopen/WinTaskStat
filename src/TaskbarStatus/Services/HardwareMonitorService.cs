@@ -1,4 +1,5 @@
 using LibreHardwareMonitor.Hardware;
+using TaskbarStatus.Models;
 
 namespace TaskbarStatus.Services;
 
@@ -22,8 +23,13 @@ public sealed class HardwareMonitorService : IDisposable
         IsMemoryEnabled = true};
 
     public HardwareReadings Latest { get; private set; } = new();
+    public TimeSpan RefreshTimeSpan = TimeSpan.FromMilliseconds(1000);
+    public void UpdateTimeSpan(UserSettings usersetting)
+    {
+        RefreshTimeSpan = TimeSpan.FromMilliseconds(usersetting.RefreshMs);
+    }
 
-    public void Start(TimeSpan interval)
+    public void Start()
     {
         Task.Run(async () =>
         {
@@ -31,7 +37,7 @@ public sealed class HardwareMonitorService : IDisposable
             while (true)
             {
                 Latest = ReadDriver();
-                await Task.Delay(interval);
+                await Task.Delay(RefreshTimeSpan);
             }
         });
     }

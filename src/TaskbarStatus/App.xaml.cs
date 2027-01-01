@@ -46,20 +46,29 @@ public partial class App : Microsoft.UI.Xaml.Application
 
     protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        _hms.Start(TimeSpan.FromSeconds(1));
-        _MSS.Start(TimeSpan.FromSeconds(1));
+        
         _TS.ApplyonSetting(OpenSetting);
         _TS.ApplyonExit(onExit);
 
         _TS.Start();
         _SettingSer.Load();
+
+        _hms.UpdateTimeSpan(_SettingSer.Current);
+        _MSS.UpdateTimeSpan(_SettingSer.Current);
+
+        _hms.Start();
+        _MSS.Start();
+
         // The taskbar window is replaced at times, so only Exit ends the app, not a window closing.
         DispatcherShutdownMode = Microsoft.UI.Xaml.DispatcherShutdownMode.OnExplicitShutdown;
         // Changed can fire on the WinForms thread; hop to the window's UI thread.
         _SettingSer.Changed += s => _window?.DispatcherQueue.TryEnqueue(() => _window?.ApplySettings(s));
+        _SettingSer.Changed += s => _hms?.UpdateTimeSpan(s);
+        _SettingSer.Changed += s => _MSS?.UpdateTimeSpan(s);
+        
         await ShowTaskbarAsync();
     }
-
+    
     private async Task ShowTaskbarAsync()
     {
         var window = new TaskbarWindow(_hms, _MSS);
