@@ -41,13 +41,14 @@ public sealed class MediaSessionService
         {
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             _manager.CurrentSessionChanged += Wake;
+            bool playerEvent = true; // the first pass reads everything
             while (true)
             {
                 MediaReadings readings;
                 try
                 {
                     Watch(_manager.GetCurrentSession());
-                    readings = await ReadSessionAsync();
+                    readings = await ReadSessionAsync(playerEvent);
                 }
                 catch { readings = new(); }   // the player closed while we were reading it
                 if (readings != Latest)
@@ -57,7 +58,8 @@ public sealed class MediaSessionService
                 }
 
                 // the next player event, or the interval in case a player does not send any
-                await _wake.WaitAsync(RefreshTimeSpan);
+                playerEvent = await _wake.WaitAsync(RefreshTimeSpan);
+                while (_wake.Wait(0)) { } // several events at once need only one read
             }
         });
     }
@@ -79,7 +81,7 @@ public sealed class MediaSessionService
         session.PlaybackInfoChanged += Wake;
     }
 
-    private async Task<MediaReadings> ReadSessionAsync()
+    private async Task<MediaReadings> ReadSessionAsync(bool playerEvent)
     {
         var session = _manager?.GetCurrentSession();
         if (session is null) return new();
@@ -92,9 +94,13 @@ public sealed class MediaSessionService
         bool _isplaying = playback.PlaybackStatus ==
             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
         
-        // show whatever picture SMTC has now; keep the same array when nothing changed, so the UI can compare by reference
-        var cover = await ReadCoverAsync(song.Thumbnail);
-        if (cover is null || _cover is null || !cover.AsSpan().SequenceEqual(_cover)) _cover = cover;
+        // show whatever picture SMTC has now, but covers can be several MB: read it only when it may have changed
+        if (playerEvent || _cover is null || song.Title != Latest.Title || song.Artist != Latest.Artist)
+        {
+            var cover = await ReadCoverAsync(song.Thumbnail);
+            // keep the same array when nothing changed, so the UI can compare by reference
+            if (cover is null || _cover is null || !cover.AsSpan().SequenceEqual(_cover)) _cover = cover;
+        }
 
         return new MediaReadings
         {

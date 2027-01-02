@@ -503,9 +503,9 @@ public sealed partial class TaskbarWindow : Window
     {
         MemoryView.Visibility = module == RightModule.RamVram ? Visibility.Visible : Visibility.Collapsed;
         MediaView.Visibility = module == RightModule.Smtc ? Visibility.Visible : Visibility.Collapsed;
-        bool lamp = module is RightModule.LavaLamp or RightModule.Smtc;
+        bool lamp = module == RightModule.LavaLamp || (module == RightModule.Smtc && _settings.MediaLampBackground);
         LavaHost.Visibility = lamp ? Visibility.Visible : Visibility.Collapsed;
-        LavaHost.Opacity = module == RightModule.Smtc ? (_settings.MediaLampBackground ? _settings.MediaLampOpacity : 0) : 1; // keep the title readable
+        LavaHost.Opacity = module == RightModule.Smtc ? _settings.MediaLampOpacity : 1; // keep the title readable
         CustomImage.Visibility = module == RightModule.ImageGif ? Visibility.Visible : Visibility.Collapsed;
 
         // The renderer exists only while a module shows the lamp; it never animates while hidden.
